@@ -7,6 +7,8 @@ const ghosttyBundleId = 'com.mitchellh.ghostty'
 
 const openCodeEnvelopeMarker = '__USAGE_PULSE_OPENCODE_ACTIVE__'
 
+const openCodeSessionsLimit = 100
+
 const ghosttyFrontWindowPoll = { count: 20, delayMs: 100 }
 
 const ghosttyFrontWindowWaitSnippet = `    activate
@@ -245,10 +247,13 @@ end tell`,
       activePath: '/api/session/active',
       authUser: 'opencode',
       formPathSuffix: '/form',
+      maxParentDepth: 10,
+      missingSessionLookupLimit: 20,
       permissionPathSuffix: '/permission',
       recentSessionWindowMs: 7_200_000,
       serviceFilePathSegments: ['opencode', 'service.json'],
       sessionPathPrefix: '/api/session',
+      sessionsLimit: openCodeSessionsLimit,
       sessionsPath: '/api/session',
       timeoutMs: 10_000,
     },
@@ -277,7 +282,7 @@ end tell`,
       openCodeEnvelopeMarker,
       openCodeQueryTimeoutMs: 30_000,
       remoteAgentsCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$PATH" claude agents --json'`,
-      remoteOpenCodeSessionsCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; S="$(opencode service status 2>/dev/null)"; if [ -n "$S" ] && [ "$S" != "stopped" ]; then opencode api GET /api/session; printf "\n${openCodeEnvelopeMarker}\n"; A="$(opencode api GET /api/session/active 2>/dev/null || printf "{\"data\":{}}")"; printf "%s" "$A"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/form" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/permission" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; for P in $(pgrep -x opencode 2>/dev/null); do C="$(tr "\0" " " < /proc/$P/cmdline 2>/dev/null)"; case "$C" in *" run "*|*" serve "*|*" api "*) : ;; *) readlink /proc/$P/cwd 2>/dev/null ;; esac; done | sort -u; else printf "{\"data\":[]}\n${openCodeEnvelopeMarker}\n{\"data\":{}}\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n"; fi'`,
+      remoteOpenCodeSessionsCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; S="$(opencode service status 2>/dev/null)"; if [ -n "$S" ] && [ "$S" != "stopped" ]; then opencode api GET "/api/session?limit=${String(openCodeSessionsLimit)}"; printf "\n${openCodeEnvelopeMarker}\n"; A="$(opencode api GET /api/session/active 2>/dev/null || printf "{\"data\":{}}")"; printf "%s" "$A"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/form" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/permission" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; for P in $(pgrep -x opencode 2>/dev/null); do C="$(tr "\0" " " < /proc/$P/cmdline 2>/dev/null)"; case "$C" in *" run "*|*" serve "*|*" api "*) : ;; *) readlink /proc/$P/cwd 2>/dev/null ;; esac; done | sort -u; else printf "{\"data\":[]}\n${openCodeEnvelopeMarker}\n{\"data\":{}}\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n"; fi'`,
       remoteProbeCommand: 'true',
       testTimeoutMs: 8_000,
     },

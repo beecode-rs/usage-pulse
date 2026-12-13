@@ -39,6 +39,14 @@ const resolveSessionsWord = (count: number): string => {
   return 'sessions'
 }
 
+const resolveSubagentsWord = (count: number): string => {
+  if (count === 1) {
+    return 'subagent'
+  }
+
+  return 'subagents'
+}
+
 const resolveRefreshProgressPercent = (params: {
   cycleStartedAtMs: number
   intervalMs: number
@@ -109,6 +117,12 @@ const resolveSummaryLabel = (sessions: SessionInfo[]): string => {
     summaryParts.push(`${String(remoteCount)} remote`)
   }
 
+  const totalSubagentCount = sessionPresentationService.resolveTotalSubagentCount({ sessions })
+
+  if (totalSubagentCount > 0) {
+    summaryParts.push(`${String(totalSubagentCount)} ${resolveSubagentsWord(totalSubagentCount)}`)
+  }
+
   return summaryParts.join(' · ')
 }
 
@@ -126,12 +140,23 @@ export const SessionsPage = (props: {
     return Date.now()
   })
   const [expandedSessionKeys, setExpandedSessionKeys] = useState<Set<string>>(new Set<string>())
+  const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
+
+  const storeSnapshot = (nextSnapshot: SessionSnapshot): void => {
+    setSnapshot(nextSnapshot)
+    setExpandedSubagentSessionKeys((previousKeys) => {
+      return sessionPresentationService.resolveRetainedSubagentKeys({
+        expandedSubagentSessionKeys: previousKeys,
+        snapshot: nextSnapshot,
+      })
+    })
+  }
 
   const loadSessions = async (): Promise<void> => {
     try {
       const nextSnapshot = await sessionsClientService.listSessions()
 
-      setSnapshot(nextSnapshot)
+      storeSnapshot(nextSnapshot)
       setErrorMessage('')
     } catch (error) {
       setErrorMessage(errorUtil.resolveMessage(error))
@@ -142,7 +167,7 @@ export const SessionsPage = (props: {
     try {
       const nextSnapshot = await sessionsClientService.resolveSessionsSnapshot()
 
-      setSnapshot(nextSnapshot)
+      storeSnapshot(nextSnapshot)
       setErrorMessage('')
     } catch (error) {
       setErrorMessage(errorUtil.resolveMessage(error))
@@ -191,15 +216,15 @@ export const SessionsPage = (props: {
     const { key } = params
 
     setExpandedSessionKeys((previous) => {
-      if (previous.has(key)) {
-        return new Set(
-          [...previous].filter((candidateKey) => {
-            return candidateKey !== key
-          }),
-        )
-      }
+      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
+    })
+  }
 
-      return new Set([...previous, key])
+  const handleToggleSubagents = (params: { key: string }): void => {
+    const { key } = params
+
+    setExpandedSubagentSessionKeys((previous) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
     })
   }
 
@@ -217,7 +242,7 @@ export const SessionsPage = (props: {
   useEffect(() => {
     return sessionsClientService.subscribeToSessionsUpdates({
       onUpdate: (nextSnapshot) => {
-        setSnapshot(nextSnapshot)
+        storeSnapshot(nextSnapshot)
         setErrorMessage('')
       },
     })
@@ -302,6 +327,7 @@ export const SessionsPage = (props: {
             <SessionsSessionCard
               finishedAtMs={finishedAtBySessionId[session.sessionId]}
               isExpanded={expandedSessionKeys.has(sessionKey)}
+              isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
               key={sessionKey}
               nowMs={nowMs}
               onFocus={() => {
@@ -313,6 +339,9 @@ export const SessionsPage = (props: {
               }}
               onToggle={() => {
                 handleToggleSession({ key: sessionKey })
+              }}
+              onToggleSubagents={() => {
+                handleToggleSubagents({ key: sessionKey })
               }}
               pulseMs={pulseMs}
               session={session}

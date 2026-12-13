@@ -1,9 +1,18 @@
 # Contract for SessionsOpenCodeParserService, the zod validation boundary over
 # the OpenCode daemon session payloads (the local query service fetch and the
-# ssh remote envelope). parseSessions keeps only visible top-level sessions:
-# entries with a time.archived stamp or a parentID (task-tool subagent child
-# sessions) are dropped, and a top-level entry is visible only while it is
-# actively running (its id is a key in the active envelope's data) or was
+# ssh remote envelope). parseSessions indexes every schema-valid entry, keeps
+# the visible top-level roots and stacks the active subagent children under
+# them: an entry with a parentID (task-tool subagent child session) is dropped
+# when its own status is idle or it carries a time.archived stamp, otherwise it
+# is attached to its non-archived root ancestor as a SessionSubagentInfo
+# (agent, model, name, sessionId, startedAt, status, updatedAt), the root's
+# status rolls up over its own status and its subagents (waiting over busy)
+# into ownStatus plus the effective status, and an active child whose parent
+# chain dead-ends (missing parent, archived ancestor or a parent cycle) is
+# promoted to a standalone session with kind subagent. A root is never visible
+# with a time.archived stamp, and otherwise only while it is actively running
+# (its id is a key in the active envelope's data), waiting, carrying at least
+# one subagent, or was
 # updated within constant.sessions.opencodeQuery.recentSessionWindowMs of
 # the nowMs clock (the harness defaults the clock to 1792768656239; pass nowMs
 # to shift it) while also sitting, whenever the tuiDirectories list is
@@ -17,8 +26,7 @@
 # waiting nor active maps to idle. Entries whose id or
 # time.created fail the schema are dropped while valid siblings survive, and
 # missing location/model/tokens/title fields fall back to ''/0 defaults instead
-# of dropping the entry. Kept sessions are stamped provider opencode, marked
-# busy when their id is a key in the active envelope's data (idle otherwise),
+# of dropping the entry. Kept sessions are stamped provider opencode
 # and get a transcript only when the model id or any token count signals
 # activity. The parseSessions terms drive
 # __tests__/_opencode-parser-service-contract-harness.ts, which wraps the call
@@ -39,7 +47,8 @@ methods:
     terms:
       # Visibility filter: of six daemon entries only the running one (busy via
       # the active envelope) and the recently updated idle one survive; the
-      # archived stamp, the task-tool subagent child (parentID set), the stale
+      # archived stamp, the idle subagent child (parentID set and absent from
+      # the active envelope, so it attaches to nothing), the stale
       # entry outside the recent window and the never-updated idle entry are
       # dropped.
       - params:
@@ -239,6 +248,737 @@ methods:
               provider: opencode
               sessionId: ses_minimal
               startedAt: 5
+              status: busy
+      # Subagent stacking: an active child (parentID set, busy through the
+      # active envelope) is attached to its root as a subagent instead of being
+      # emitted as a session of its own; the busy parent rolls up to busy with
+      # ownStatus busy, and the child's agent, model, name, timestamps and
+      # status map into the subagent entry.
+      - params:
+          - active:
+              data:
+                ses_child:
+                  type: running
+                ses_parent:
+                  type: running
+            sessions:
+              data:
+                - id: ses_parent
+                  location:
+                    directory: /w/project
+                  model:
+                    id: glm-5.3
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Parent session
+                  tokens:
+                    cache:
+                      read: 100
+                      write: 0
+                    input: 10
+                    output: 5
+                    reasoning: 0
+                - agent: ts-implementer
+                  id: ses_child
+                  location:
+                    directory: /w/project
+                  model:
+                    id: glm-5.4
+                  parentID: ses_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Implement plan
+                  tokens:
+                    cache:
+                      read: 200
+                      write: 0
+                    input: 20
+                    output: 8
+                    reasoning: 1
+        result:
+          sessions:
+            - cwd: /w/project
+              kind: ''
+              name: Parent session
+              ownStatus: busy
+              provider: opencode
+              sessionId: ses_parent
+              startedAt: 1792768000000
+              status: busy
+              subagents:
+                - agent: ts-implementer
+                  model: glm-5.4
+                  name: Implement plan
+                  sessionId: ses_child
+                  startedAt: 1792768400000
+                  status: busy
+                  updatedAt: 1792768595000
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 100
+                gitBranch: ''
+                inputTokens: 10
+                lastActivityAt: 1792768596239
+                lastPrompt: ''
+                model: glm-5.3
+                outputTokens: 5
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+      # Roll-up and visibility: an idle root updated outside the recent window
+      # would be dropped on its own, but its active subagent keeps it visible;
+      # the effective status rolls up to busy while ownStatus keeps the root's
+      # own idle.
+      - params:
+          - active:
+              data:
+                ses_child:
+                  type: running
+            sessions:
+              data:
+                - id: ses_parent
+                  model:
+                    id: glm-5.3
+                  time:
+                    created: 1792767000000
+                    updated: 1792760000000
+                  title: Stale parent
+                - agent: ts-implementer
+                  id: ses_child
+                  model:
+                    id: glm-5.4
+                  parentID: ses_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Implement plan
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Stale parent
+              ownStatus: idle
+              provider: opencode
+              sessionId: ses_parent
+              startedAt: 1792767000000
+              status: busy
+              subagents:
+                - agent: ts-implementer
+                  model: glm-5.4
+                  name: Implement plan
+                  sessionId: ses_child
+                  startedAt: 1792768400000
+                  status: busy
+                  updatedAt: 1792768595000
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 0
+                gitBranch: ''
+                inputTokens: 0
+                lastActivityAt: 1792760000000
+                lastPrompt: ''
+                model: glm-5.3
+                outputTokens: 0
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+      # A recent root whose directory matches no running tui directory stays
+      # visible while it carries an active subagent; the directory gate only
+      # applies once the root is neither active, waiting nor stacked.
+      - params:
+          - active:
+              data:
+                ses_child:
+                  type: running
+            sessions:
+              data:
+                - id: ses_parent
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Outside tui parent
+                - agent: ts-implementer
+                  id: ses_child
+                  parentID: ses_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Implement plan
+            tuiDirectories:
+              - /elsewhere
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Outside tui parent
+              ownStatus: idle
+              provider: opencode
+              sessionId: ses_parent
+              startedAt: 1792768000000
+              status: busy
+              subagents:
+                - agent: ts-implementer
+                  model: ''
+                  name: Implement plan
+                  sessionId: ses_child
+                  startedAt: 1792768400000
+                  status: busy
+                  updatedAt: 1792768595000
+      # The same roots disappear once their subagents go idle: the stale root
+      # fails the recent window, the recent root matches no tui directory, and
+      # their idle children are dropped, so nothing survives.
+      - params:
+          - active:
+              data: {}
+            sessions:
+              data:
+                - id: ses_stale_parent
+                  time:
+                    created: 1792767000000
+                    updated: 1792760000000
+                  title: Stale parent
+                - id: ses_child_stale
+                  parentID: ses_stale_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Idle child
+                - id: ses_recent_parent
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Outside tui parent
+                - id: ses_child_recent
+                  parentID: ses_recent_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Idle child
+            tuiDirectories:
+              - /elsewhere
+        result:
+          sessions: []
+      # Roll-up: a waiting child (its id appears as a sessionID in the forms)
+      # rolls a busy root up to waiting while ownStatus keeps busy, and the
+      # waiting subagent is listed first even though it started later than the
+      # busy one.
+      - params:
+          - active:
+              data:
+                ses_child_busy:
+                  type: running
+                ses_parent:
+                  type: running
+            forms:
+              - sessionID: ses_child_wait
+            sessions:
+              data:
+                - id: ses_parent
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Parent session
+                - id: ses_child_busy
+                  parentID: ses_parent
+                  time:
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Busy child
+                - id: ses_child_wait
+                  parentID: ses_parent
+                  time:
+                    created: 1792768500000
+                    updated: 1792768594000
+                  title: Waiting child
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Parent session
+              ownStatus: busy
+              provider: opencode
+              sessionId: ses_parent
+              startedAt: 1792768000000
+              status: waiting
+              subagents:
+                - agent: ''
+                  model: ''
+                  name: Waiting child
+                  sessionId: ses_child_wait
+                  startedAt: 1792768500000
+                  status: waiting
+                  updatedAt: 1792768594000
+                - agent: ''
+                  model: ''
+                  name: Busy child
+                  sessionId: ses_child_busy
+                  startedAt: 1792768300000
+                  status: busy
+                  updatedAt: 1792768595000
+      # Multi-level chain: the grandchild attaches under the root even though
+      # its direct parent (the middle child) is idle and therefore dropped; the
+      # walk up the parent chain lands on the non-archived root.
+      - params:
+          - active:
+              data:
+                ses_grandchild:
+                  type: running
+            sessions:
+              data:
+                - id: ses_root
+                  time:
+                    created: 1792767000000
+                    updated: 1792760000000
+                  title: Root session
+                - id: ses_middle
+                  parentID: ses_root
+                  time:
+                    created: 1792768000000
+                    updated: 1792768100000
+                  title: Idle middle
+                - id: ses_grandchild
+                  parentID: ses_middle
+                  time:
+                    created: 1792768500000
+                    updated: 1792768595000
+                  title: Grandchild
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Root session
+              ownStatus: idle
+              provider: opencode
+              sessionId: ses_root
+              startedAt: 1792767000000
+              status: busy
+              subagents:
+                - agent: ''
+                  model: ''
+                  name: Grandchild
+                  sessionId: ses_grandchild
+                  startedAt: 1792768500000
+                  status: busy
+                  updatedAt: 1792768595000
+      # A parent cycle (A parented to B, B parented to A) terminates: neither
+      # member resolves to a root, so both active members are promoted to
+      # standalone subagent sessions instead.
+      - params:
+          - active:
+              data:
+                ses_cycle_a:
+                  type: running
+                ses_cycle_b:
+                  type: running
+            sessions:
+              data:
+                - id: ses_cycle_a
+                  parentID: ses_cycle_b
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Cycle A
+                - id: ses_cycle_b
+                  parentID: ses_cycle_a
+                  time:
+                    created: 1792768100000
+                    updated: 1792768596239
+                  title: Cycle B
+        result:
+          sessions:
+            - cwd: ''
+              kind: subagent
+              name: Cycle A
+              provider: opencode
+              sessionId: ses_cycle_a
+              startedAt: 1792768000000
+              status: busy
+            - cwd: ''
+              kind: subagent
+              name: Cycle B
+              provider: opencode
+              sessionId: ses_cycle_b
+              startedAt: 1792768100000
+              status: busy
+      # An archived ancestor drops its active child: the parent chain resolves
+      # to the archived root, so the child is neither stacked nor promoted, and
+      # the archived root itself is never visible.
+      - params:
+          - active:
+              data:
+                ses_child:
+                  type: running
+            sessions:
+              data:
+                - id: ses_parent
+                  time:
+                    archived: 1792769000000
+                    created: 1792767000000
+                    updated: 1792768596239
+                  title: Archived parent
+                - id: ses_child
+                  parentID: ses_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Active child
+        result:
+          sessions: []
+      # Orphan promotion: an active child whose parentID is absent from the
+      # list becomes a standalone session with kind subagent, mapped like any
+      # root session (cwd, name, startedAt, transcript, provider opencode) and
+      # carrying no subagents of its own.
+      - params:
+          - active:
+              data:
+                ses_orphan:
+                  type: running
+            sessions:
+              data:
+                - agent: ts-implementer
+                  id: ses_orphan
+                  model:
+                    id: glm-5.4
+                  parentID: ses_ghost
+                  time:
+                    created: 1792768300000
+                    updated: 1792768590000
+                  title: Ghost worker
+        result:
+          sessions:
+            - cwd: ''
+              kind: subagent
+              name: Ghost worker
+              provider: opencode
+              sessionId: ses_orphan
+              startedAt: 1792768300000
+              status: busy
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 0
+                gitBranch: ''
+                inputTokens: 0
+                lastActivityAt: 1792768590000
+                lastPrompt: ''
+                model: glm-5.4
+                outputTokens: 0
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+      # Ordering: within one root the subagents sort waiting first, then
+      # startedAt ascending, then sessionId by localeCompare; the output keeps
+      # the roots in list order and appends the orphans after them, so the
+      # orphan listed first in the daemon list still lands last.
+      - params:
+          - active:
+              data:
+                ses_a:
+                  type: running
+                ses_late:
+                  type: running
+                ses_orphan:
+                  type: running
+                ses_root_b:
+                  type: running
+                ses_z:
+                  type: running
+            forms:
+              - sessionID: ses_w
+            sessions:
+              data:
+                - id: ses_orphan
+                  parentID: ses_ghost
+                  time:
+                    created: 1792767000000
+                    updated: 1792768590000
+                  title: Ghost worker
+                - id: ses_root_a
+                  time:
+                    created: 1792766000000
+                    updated: 1792760000000
+                  title: Root A
+                - id: ses_w
+                  parentID: ses_root_a
+                  time:
+                    created: 1792768900000
+                    updated: 1792768594000
+                  title: Waiting child
+                - id: ses_z
+                  parentID: ses_root_a
+                  time:
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Tie Z
+                - id: ses_a
+                  parentID: ses_root_a
+                  time:
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Tie A
+                - id: ses_late
+                  parentID: ses_root_a
+                  time:
+                    created: 1792768500000
+                    updated: 1792768595000
+                  title: Late child
+                - id: ses_root_b
+                  time:
+                    created: 1792768200000
+                    updated: 1792768596239
+                  title: Root B
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Root A
+              ownStatus: idle
+              provider: opencode
+              sessionId: ses_root_a
+              startedAt: 1792766000000
+              status: waiting
+              subagents:
+                - agent: ''
+                  model: ''
+                  name: Waiting child
+                  sessionId: ses_w
+                  startedAt: 1792768900000
+                  status: waiting
+                  updatedAt: 1792768594000
+                - agent: ''
+                  model: ''
+                  name: Tie A
+                  sessionId: ses_a
+                  startedAt: 1792768300000
+                  status: busy
+                  updatedAt: 1792768595000
+                - agent: ''
+                  model: ''
+                  name: Tie Z
+                  sessionId: ses_z
+                  startedAt: 1792768300000
+                  status: busy
+                  updatedAt: 1792768595000
+                - agent: ''
+                  model: ''
+                  name: Late child
+                  sessionId: ses_late
+                  startedAt: 1792768500000
+                  status: busy
+                  updatedAt: 1792768595000
+            - cwd: ''
+              kind: ''
+              name: Root B
+              provider: opencode
+              sessionId: ses_root_b
+              startedAt: 1792768200000
+              status: busy
+            - cwd: ''
+              kind: subagent
+              name: Ghost worker
+              provider: opencode
+              sessionId: ses_orphan
+              startedAt: 1792767000000
+              status: busy
+      # Idle and archived children are dropped even while the root survives:
+      # the archived child is dropped despite being active, and a root with
+      # nothing stacked keeps no ownStatus or subagents keys.
+      - params:
+          - active:
+              data:
+                ses_child_archived:
+                  type: running
+                ses_root:
+                  type: running
+            sessions:
+              data:
+                - id: ses_root
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Parent session
+                - id: ses_child_idle
+                  parentID: ses_root
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Idle child
+                - id: ses_child_archived
+                  parentID: ses_root
+                  time:
+                    archived: 1792769000000
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Archived child
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Parent session
+              provider: opencode
+              sessionId: ses_root
+              startedAt: 1792768000000
+              status: busy
+      # A cycle that excludes the starting child (C parents B, B parents A,
+      # A parents B) terminates: the ancestor walk never resolves to a root,
+      # so the active child is promoted to a standalone subagent session while
+      # the idle cycle members are dropped.
+      - params:
+          - active:
+              data:
+                ses_cycle_c:
+                  type: running
+            sessions:
+              data:
+                - id: ses_cycle_a
+                  parentID: ses_cycle_b
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Cycle A
+                - id: ses_cycle_b
+                  parentID: ses_cycle_a
+                  time:
+                    created: 1792768100000
+                    updated: 1792768596239
+                  title: Cycle B
+                - id: ses_cycle_c
+                  parentID: ses_cycle_b
+                  time:
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Active child
+        result:
+          sessions:
+            - cwd: ''
+              kind: subagent
+              name: Active child
+              provider: opencode
+              sessionId: ses_cycle_c
+              startedAt: 1792768300000
+              status: busy
+      # A self-parented active entry (parentID equal to its own id) terminates
+      # the same way and is promoted to a standalone subagent session.
+      - params:
+          - active:
+              data:
+                ses_self:
+                  type: running
+            sessions:
+              data:
+                - id: ses_self
+                  parentID: ses_self
+                  time:
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Self parented
+        result:
+          sessions:
+            - cwd: ''
+              kind: subagent
+              name: Self parented
+              provider: opencode
+              sessionId: ses_self
+              startedAt: 1792768300000
+              status: busy
+      # Subagent agent mapping: a child without an agent field and a child with
+      # a null agent both stack with agent defaulted to ''.
+      - params:
+          - active:
+              data:
+                ses_child:
+                  type: running
+                ses_null_agent:
+                  type: running
+                ses_parent:
+                  type: running
+            sessions:
+              data:
+                - id: ses_parent
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Parent session
+                - id: ses_child
+                  parentID: ses_parent
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: No agent child
+                - agent: null
+                  id: ses_null_agent
+                  parentID: ses_parent
+                  time:
+                    created: 1792768500000
+                    updated: 1792768594000
+                  title: Null agent child
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Parent session
+              ownStatus: busy
+              provider: opencode
+              sessionId: ses_parent
+              startedAt: 1792768000000
+              status: busy
+              subagents:
+                - agent: ''
+                  model: ''
+                  name: No agent child
+                  sessionId: ses_child
+                  startedAt: 1792768400000
+                  status: busy
+                  updatedAt: 1792768595000
+                - agent: ''
+                  model: ''
+                  name: Null agent child
+                  sessionId: ses_null_agent
+                  startedAt: 1792768500000
+                  status: busy
+                  updatedAt: 1792768594000
+      # An archived intermediate child drops its busy grandchild: the walk from
+      # the grandchild resolves to the archived ancestor, while the active root
+      # survives clean with nothing stacked.
+      - params:
+          - active:
+              data:
+                ses_grandchild:
+                  type: running
+                ses_root:
+                  type: running
+            sessions:
+              data:
+                - id: ses_root
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Root session
+                - id: ses_middle
+                  parentID: ses_root
+                  time:
+                    archived: 1792769000000
+                    created: 1792768300000
+                    updated: 1792768595000
+                  title: Archived middle
+                - id: ses_grandchild
+                  parentID: ses_middle
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Busy grandchild
+        result:
+          sessions:
+            - cwd: ''
+              kind: ''
+              name: Root session
+              provider: opencode
+              sessionId: ses_root
+              startedAt: 1792768000000
               status: busy
   parseRemoteEnvelope:
     terms:

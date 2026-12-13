@@ -4,7 +4,11 @@ import { constant } from '#src/renderer/src/util/constant'
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
-import { type SessionInfo } from '#src/shared/business/model/session-model'
+import {
+  type SessionInfo,
+  type SessionSnapshot,
+  type SessionSubagentInfo,
+} from '#src/shared/business/model/session-model'
 
 export const sessionPresentationService = {
   resolveLastActivityLabel: (params: { lastActivityAt: number; nowMs: number }): string => {
@@ -48,6 +52,28 @@ export const sessionPresentationService = {
         throw typeUtil.exhaustiveError('unsupported session provider [provider]', provider)
       }
     }
+  },
+
+  resolveRetainedSubagentKeys: (params: {
+    expandedSubagentSessionKeys: Set<string>
+    snapshot: SessionSnapshot
+  }): Set<string> => {
+    const { expandedSubagentSessionKeys, snapshot } = params
+    const stackedSessionKeys = new Set(
+      snapshot.sessions
+        .filter((session) => {
+          return (session.subagents ?? []).length > 0
+        })
+        .map((session) => {
+          return sessionPresentationService.resolveSessionKey({ session })
+        }),
+    )
+
+    return new Set(
+      [...expandedSubagentSessionKeys].filter((sessionKey) => {
+        return stackedSessionKeys.has(sessionKey)
+      }),
+    )
   },
 
   resolveSessionKey: (params: { session: SessionInfo }): string => {
@@ -130,6 +156,70 @@ export const sessionPresentationService = {
     }
   },
 
+  resolveSubagentCountLabel: (params: { subagents: SessionSubagentInfo[] }): string => {
+    const { subagents } = params
+    const waitingCount = subagents.filter((subagent) => {
+      return subagent.status === SessionStatusMapper.WAITING
+    }).length
+
+    if (subagents.length === 1) {
+      if (waitingCount > 0) {
+        return `1 active subagent · ${String(waitingCount)} waiting`
+      }
+
+      return '1 active subagent'
+    }
+
+    if (waitingCount > 0) {
+      return `${String(subagents.length)} active subagents · ${String(waitingCount)} waiting`
+    }
+
+    return `${String(subagents.length)} active subagents`
+  },
+
+  resolveSubagentsStatus: (params: { subagents: SessionSubagentInfo[] }): SessionStatusMapper => {
+    const { subagents } = params
+    const hasWaitingSubagent = subagents.some((subagent) => {
+      return subagent.status === SessionStatusMapper.WAITING
+    })
+
+    if (hasWaitingSubagent) {
+      return SessionStatusMapper.WAITING
+    }
+
+    return SessionStatusMapper.BUSY
+  },
+
+  resolveSubagentTitle: (params: { subagent: SessionSubagentInfo }): string => {
+    const { subagent } = params
+    const name = subagent.name.trim()
+    const agent = subagent.agent.trim()
+
+    if (name !== '') {
+      return name
+    }
+
+    if (agent !== '') {
+      return agent
+    }
+
+    return 'Background subagent'
+  },
+
+  resolveToggledSessionKey: (params: { key: string; keys: Set<string> }): Set<string> => {
+    const { key, keys } = params
+
+    if (keys.has(key)) {
+      return new Set(
+        [...keys].filter((candidateKey) => {
+          return candidateKey !== key
+        }),
+      )
+    }
+
+    return new Set([...keys, key])
+  },
+
   resolveTokenCountLabel: (params: { count: number }): string => {
     const { count } = params
     if (count < 1000) {
@@ -145,5 +235,19 @@ export const sessionPresentationService = {
     }
 
     return `${String(Math.round(count / 100_000) / 10)}M`
+  },
+
+  resolveTotalSubagentCount: (params: { sessions: SessionInfo[] }): number => {
+    const { sessions } = params
+
+    return sessions.reduce<number>((total, session) => {
+      return total + (session.subagents ?? []).length
+    }, 0)
+  },
+
+  resolveUptimeLabel: (params: { nowMs: number; startedAt: number }): string => {
+    const { nowMs, startedAt } = params
+
+    return `up ${dateUtil.formatDuration(nowMs - startedAt)}`
   },
 }

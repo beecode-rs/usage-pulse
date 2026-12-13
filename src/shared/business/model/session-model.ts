@@ -17,17 +17,29 @@ export type SessionTranscriptStats = {
   version: string
 }
 
+export type SessionSubagentInfo = {
+  agent: string
+  model: string
+  name: string
+  sessionId: string
+  startedAt: number
+  status: SessionStatusMapper
+  updatedAt?: number
+}
+
 export type SessionInfo = {
   cwd: string
   hostId?: string
   hostLabel?: string
   kind: string
   name: string
+  ownStatus?: SessionStatusMapper
   pid?: number
   provider: SessionProviderMapper
   sessionId: string
   startedAt: number
   status: SessionStatusMapper
+  subagents?: SessionSubagentInfo[]
   transcript?: SessionTranscriptStats
 }
 

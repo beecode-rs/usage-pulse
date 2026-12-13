@@ -75,8 +75,10 @@ type FetchSessionsOutcome = {
 type FetchSessionsScenario = {
   activeResponse?: unknown
   formResponse?: unknown
+  missingSessionResponses?: Record<string, unknown>
   permissionResponse?: unknown
   rejectActivePath?: boolean
+  rejectMissingSessionIds?: string[]
   rejectSessionsPath?: boolean
   serviceFileContent?: string
   sessionsResponse?: unknown
@@ -102,13 +104,23 @@ const restoreHomeEnvironment = (params: { home: string | undefined; userProfile:
 const resetHttpUtilState = (params: {
   activeResponse: unknown
   formResponse: unknown
+  missingSessionResponses: Record<string, unknown> | undefined
   permissionResponse: unknown
   rejectActivePath: boolean
+  rejectMissingSessionIds: string[]
   rejectSessionsPath: boolean
   sessionsResponse: unknown
 }): void => {
-  const { activeResponse, formResponse, permissionResponse, rejectActivePath, rejectSessionsPath, sessionsResponse } =
-    params
+  const {
+    activeResponse,
+    formResponse,
+    missingSessionResponses,
+    permissionResponse,
+    rejectActivePath,
+    rejectMissingSessionIds,
+    rejectSessionsPath,
+    sessionsResponse,
+  } = params
   const rejectedPathnames: string[] = []
 
   if (rejectActivePath) {
@@ -119,11 +131,22 @@ const resetHttpUtilState = (params: {
     rejectedPathnames.push(constant.sessions.opencodeQuery.sessionsPath)
   }
 
+  rejectedPathnames.push(
+    ...rejectMissingSessionIds.map((sessionId) => {
+      return `${constant.sessions.opencodeQuery.sessionPathPrefix}/${sessionId}`
+    }),
+  )
+
   httpUtilFetchJsonState.calls = []
   httpUtilFetchJsonState.rejectedPathnames = rejectedPathnames
   httpUtilFetchJsonState.responsesByPathname = {
     [constant.sessions.opencodeQuery.activePath]: activeResponse,
     [constant.sessions.opencodeQuery.sessionsPath]: sessionsResponse,
+    ...Object.fromEntries(
+      Object.entries(missingSessionResponses ?? {}).map(([sessionId, response]): [string, unknown] => {
+        return [`${constant.sessions.opencodeQuery.sessionPathPrefix}/${sessionId}`, response]
+      }),
+    ),
   }
   mockState.formResponse = formResponse
   mockState.permissionResponse = permissionResponse
@@ -217,8 +240,10 @@ const runFetchSessionsScenario = async (params: {
   const {
     activeResponse,
     formResponse,
+    missingSessionResponses,
     permissionResponse,
     rejectActivePath,
+    rejectMissingSessionIds,
     rejectSessionsPath,
     serviceFileContent,
     sessionsResponse,
@@ -232,8 +257,10 @@ const runFetchSessionsScenario = async (params: {
   resetHttpUtilState({
     activeResponse,
     formResponse,
+    missingSessionResponses,
     permissionResponse,
     rejectActivePath: rejectActivePath === true,
+    rejectMissingSessionIds: rejectMissingSessionIds ?? [],
     rejectSessionsPath: rejectSessionsPath === true,
     sessionsResponse,
   })

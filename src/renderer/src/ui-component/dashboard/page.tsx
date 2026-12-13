@@ -25,9 +25,20 @@ export const DashboardPage = (props: {
 
   const [usageSnapshot, setUsageSnapshot] = useState<UsageSnapshot | undefined>(undefined)
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot | undefined>(undefined)
+  const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [focusErrorMessage, setFocusErrorMessage] = useState('')
   const [sessionsErrorMessage, setSessionsErrorMessage] = useState('')
+
+  const storeSnapshot = (nextSnapshot: SessionSnapshot): void => {
+    setSessionSnapshot(nextSnapshot)
+    setExpandedSubagentSessionKeys((previousKeys) => {
+      return sessionPresentationService.resolveRetainedSubagentKeys({
+        expandedSubagentSessionKeys: previousKeys,
+        snapshot: nextSnapshot,
+      })
+    })
+  }
 
   const loadUsageSnapshot = async (): Promise<void> => {
     try {
@@ -43,11 +54,19 @@ export const DashboardPage = (props: {
     try {
       const nextSnapshot = await sessionsClientService.resolveSessionsSnapshot()
 
-      setSessionSnapshot(nextSnapshot)
+      storeSnapshot(nextSnapshot)
       setSessionsErrorMessage('')
     } catch (error) {
       setSessionsErrorMessage(errorUtil.resolveMessage(error))
     }
+  }
+
+  const handleToggleSubagents = (params: { key: string }): void => {
+    const { key } = params
+
+    setExpandedSubagentSessionKeys((previous) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
+    })
   }
 
   const focusSession = async (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
@@ -100,7 +119,7 @@ export const DashboardPage = (props: {
   useEffect(() => {
     return sessionsClientService.subscribeToSessionsUpdates({
       onUpdate: (nextSnapshot) => {
-        setSessionSnapshot(nextSnapshot)
+        storeSnapshot(nextSnapshot)
       },
     })
   }, [])
@@ -145,16 +164,22 @@ export const DashboardPage = (props: {
           />
         )}
         {sessions.map((session) => {
+          const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
           return (
             <DashboardSessionBox
               finishedAtMs={finishedAtBySessionId[session.sessionId]}
-              key={sessionPresentationService.resolveSessionKey({ session })}
+              isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
+              key={sessionKey}
               onFocus={() => {
                 if (session.pid === undefined && session.hostId === undefined && session.cwd === '') {
                   return
                 }
 
                 void focusSession({ cwd: session.cwd, hostId: session.hostId, name: session.name, pid: session.pid })
+              }}
+              onToggleSubagents={() => {
+                handleToggleSubagents({ key: sessionKey })
               }}
               pulseMs={pulseMs}
               session={session}

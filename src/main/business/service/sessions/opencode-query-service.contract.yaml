@@ -1,15 +1,31 @@
 # Contract for SessionsOpenCodeQueryService.fetchSessions, the local OpenCode
 # daemon query: read opencode/service.json from the XDG state home
 # ($XDG_STATE_HOME when set, else <homeDir>/.local/state), zod-validate the url
-# and password, then GET /api/session and /api/session/active in parallel
-# through httpUtil.fetchJson with the Basic opencode:<password> authorization
-# header and the constant timeout. For every session
+# and password, then GET /api/session?limit=100 (limit =
+# constant.sessions.opencodeQuery.sessionsLimit) and /api/session/active in
+# parallel through httpUtil.fetchJson with the Basic opencode:<password>
+# authorization header and the constant timeout. For every session
 # id in the active envelope the service then queries that session's pending
 # question forms (/api/session/<id>/form) and permission requests
 # (/api/session/<id>/permission) and flattens their data entries into the
 # forms/permissions arrays (a failed per-session call contributes nothing).
-# Any failure — missing service file, invalid JSON, schema mismatch, sessions
-# or active request rejection — resolves to undefined instead of throwing, and
+# The active ids absent from the list plus the first missing ancestor of every
+# active list entry are deduplicated into a lookup
+# set capped at constant.sessions.opencodeQuery.missingSessionLookupLimit ids;
+# each missing id is fetched at /api/session/<id> in the same round as the
+# forms and permissions (one round only, the parents of recovered entries are
+# never fetched), the daemon answers { "data": { ...entry } } and the
+# data object is appended to the list's data array (a rejected lookup or an
+# unusable data object contributes nothing, and the envelope is returned
+# unchanged when nothing is recovered). The ancestor climb follows parentID
+# through the entries present in the list and returns the first id absent from
+# it, bounded by constant.sessions.opencodeQuery.maxParentDepth and a visited
+# set, so a parent cycle among the listed entries fetches nothing. The absent
+# active ids come before the missing ancestors in the capped list on purpose:
+# a session that is active yet missing from the list would otherwise be
+# invisible, while an unlisted ancestor only loses its stacking. Any failure: a missing service file,
+# invalid JSON, a schema mismatch, or a sessions or active request rejection
+# resolves to undefined instead of throwing, and
 # no fetch happens when the service file is unusable.
 # The terms drive __tests__/_opencode-query-service-contract-harness.ts, which
 # mocks httpUtil.fetchJson (recording every call; form/permission paths answer
@@ -67,7 +83,7 @@ methods:
         result:
           activeJson: '{"data":{"ses_e96acc339ffegA84VkCje3KC7g":{"type":"running"}}}'
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
@@ -76,7 +92,10 @@ methods:
           resolved: payloads
           sessionsJson: '{"data":[{"id":"ses_e96acc339ffegA84VkCje3KC7g","location":{"directory":"/Users/milos/code/usage-pulse"},"model":{"id":"glm-5.3"},"time":{"created":1792768425216,"updated":1792768596239},"title":"Opencode and SSH session provider support","tokens":{"cache":{"read":532352,"write":0},"input":45483,"output":1454,"reasoning":3865}},{"id":"ses_e96be6251ffei75TXI7lKEvlwr","outcome":"succeeded","time":{"created":1792760000000,"updated":1792765000000},"title":"Finished one"}]}'
       # A pending question form for the active session lands in the forms
-      # array with its sessionID, the signal the parser maps to waiting.
+      # array with its sessionID, the signal the parser maps to waiting. The
+      # active session is absent from the list, so it is also looked up at
+      # /api/session/<id>; the mock's unusable answer adds nothing and the
+      # empty list envelope is returned unchanged.
       - params:
           - activeResponse:
               data:
@@ -94,8 +113,9 @@ methods:
         result:
           activeJson: '{"data":{"ses_e96acc339ffegA84VkCje3KC7g":{"type":"running"}}}'
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
           formsJson: '[{"metadata":{"kind":"question"},"sessionID":"ses_e96acc339ffegA84VkCje3KC7g","title":"Questions"}]'
@@ -111,7 +131,7 @@ methods:
             serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
         result:
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
           resolved: 'undefined'
       # A connection-refused style rejection on the active endpoint resolves to
@@ -123,7 +143,7 @@ methods:
               data: []
         result:
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
           resolved: 'undefined'
       # A missing service.json resolves to undefined before any fetch happens.
@@ -163,12 +183,561 @@ methods:
         result:
           activeJson: '{"data":{}}'
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
           formsJson: '[]'
           permissionsJson: '[]'
           resolved: payloads
           sessionsJson: '{"data":[]}'
+      # Missing-session recovery: the active parent is absent from the list
+      # (an absent active id) and the active child carries a parentID that is
+      # absent from the list (a missing parent), so both signals deduplicate to
+      # the single /api/session/ses_parent lookup issued in the same round as
+      # the form and permission queries; the daemon answer's data object is
+      # appended to the list's data array and the envelope's extra cursor key
+      # survives the merge.
+      - params:
+          - activeResponse:
+              data:
+                ses_child:
+                  type: running
+                ses_parent:
+                  type: running
+            missingSessionResponses:
+              ses_parent:
+                data:
+                  id: ses_parent
+                  location:
+                    directory: /Users/milos/code/usage-pulse
+                  model:
+                    id: glm-5.3
+                  time:
+                    created: 1792768425216
+                    updated: 1792768596239
+                  title: Opencode and SSH session provider support
+                  tokens:
+                    cache:
+                      read: 532352
+                      write: 0
+                    input: 45483
+                    output: 1454
+                    reasoning: 3865
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              cursor: next-page
+              data:
+                - id: ses_child
+                  parentID: ses_parent
+                  time:
+                    created: 1792768425999
+                    updated: 1792768596999
+                  title: Subagent child
+        result:
+          activeJson: '{"data":{"ses_child":{"type":"running"},"ses_parent":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"cursor":"next-page","data":[{"id":"ses_child","parentID":"ses_parent","time":{"created":1792768425999,"updated":1792768596999},"title":"Subagent child"},{"id":"ses_parent","location":{"directory":"/Users/milos/code/usage-pulse"},"model":{"id":"glm-5.3"},"time":{"created":1792768425216,"updated":1792768596239},"title":"Opencode and SSH session provider support","tokens":{"cache":{"read":532352,"write":0},"input":45483,"output":1454,"reasoning":3865}}]}'
+      # A rejected lookup contributes nothing: the same missing parent is
+      # fetched but the request fails, so the envelope keeps only the child
+      # entry while the payloads still resolve.
+      - params:
+          - activeResponse:
+              data:
+                ses_child:
+                  type: running
+                ses_parent:
+                  type: running
+            rejectMissingSessionIds:
+              - ses_parent
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data:
+                - id: ses_child
+                  parentID: ses_parent
+                  time:
+                    created: 1792768425999
+                    updated: 1792768596999
+                  title: Subagent child
+        result:
+          activeJson: '{"data":{"ses_child":{"type":"running"},"ses_parent":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_parent/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[{"id":"ses_child","parentID":"ses_parent","time":{"created":1792768425999,"updated":1792768596999},"title":"Subagent child"}]}'
+      # Unusable lookup answers contribute nothing: a null data object, an
+      # array data object and an unanswered lookup all fail the envelope
+      # schema, so the empty list is returned unchanged.
+      - params:
+          - activeResponse:
+              data:
+                ses_array:
+                  type: running
+                ses_null:
+                  type: running
+                ses_unanswered:
+                  type: running
+            missingSessionResponses:
+              ses_array:
+                data:
+                  - id: ses_not_a_record
+              ses_null:
+                data: null
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data: []
+        result:
+          activeJson: '{"data":{"ses_array":{"type":"running"},"ses_null":{"type":"running"},"ses_unanswered":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_array | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_array/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_array/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_null | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_null/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_null/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_unanswered | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_unanswered/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_unanswered/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[]}'
+      # The envelope is returned unchanged when nothing is recovered: the
+      # missing active id is looked up but unanswered, and the cursor key
+      # survives the untouched pass-through.
+      - params:
+          - activeResponse:
+              data:
+                ses_gone:
+                  type: running
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              cursor: stable
+              data:
+                - id: ses_kept
+                  time:
+                    created: 1792768425216
+                    updated: 1792768596239
+                  title: Kept session
+        result:
+          activeJson: '{"data":{"ses_gone":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_gone | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_gone/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_gone/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"cursor":"stable","data":[{"id":"ses_kept","time":{"created":1792768425216,"updated":1792768596239},"title":"Kept session"}]}'
+      # The lookup set is capped at
+      # constant.sessions.opencodeQuery.missingSessionLookupLimit (20): 21
+      # active ids absent from the list produce only 20 lookups, so
+      # ses_cap21 gets its form and permission queries but no lookup of its
+      # own.
+      - params:
+          - activeResponse:
+              data:
+                ses_cap01:
+                  type: running
+                ses_cap02:
+                  type: running
+                ses_cap03:
+                  type: running
+                ses_cap04:
+                  type: running
+                ses_cap05:
+                  type: running
+                ses_cap06:
+                  type: running
+                ses_cap07:
+                  type: running
+                ses_cap08:
+                  type: running
+                ses_cap09:
+                  type: running
+                ses_cap10:
+                  type: running
+                ses_cap11:
+                  type: running
+                ses_cap12:
+                  type: running
+                ses_cap13:
+                  type: running
+                ses_cap14:
+                  type: running
+                ses_cap15:
+                  type: running
+                ses_cap16:
+                  type: running
+                ses_cap17:
+                  type: running
+                ses_cap18:
+                  type: running
+                ses_cap19:
+                  type: running
+                ses_cap20:
+                  type: running
+                ses_cap21:
+                  type: running
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data: []
+        result:
+          activeJson: '{"data":{"ses_cap01":{"type":"running"},"ses_cap02":{"type":"running"},"ses_cap03":{"type":"running"},"ses_cap04":{"type":"running"},"ses_cap05":{"type":"running"},"ses_cap06":{"type":"running"},"ses_cap07":{"type":"running"},"ses_cap08":{"type":"running"},"ses_cap09":{"type":"running"},"ses_cap10":{"type":"running"},"ses_cap11":{"type":"running"},"ses_cap12":{"type":"running"},"ses_cap13":{"type":"running"},"ses_cap14":{"type":"running"},"ses_cap15":{"type":"running"},"ses_cap16":{"type":"running"},"ses_cap17":{"type":"running"},"ses_cap18":{"type":"running"},"ses_cap19":{"type":"running"},"ses_cap20":{"type":"running"},"ses_cap21":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap21/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap21/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[]}'
+      # Nested ancestor climb: the active child C is listed, its parent B
+      # is listed but idle, and B's parent A is absent from the list. The
+      # climb follows parentID through the present entries and fetches the
+      # first absent id, so /api/session/ses_a is the only lookup (one
+      # request round, the parents of recovered entries are never fetched);
+      # the daemon's answer lands at the end of the list's data array.
+      - params:
+          - activeResponse:
+              data:
+                ses_c:
+                  type: running
+            missingSessionResponses:
+              ses_a:
+                data:
+                  id: ses_a
+                  location:
+                    directory: /w/project
+                  model:
+                    id: glm-5.3
+                  time:
+                    created: 1792768000000
+                    updated: 1792768596239
+                  title: Missing root
+                  tokens:
+                    cache:
+                      read: 100
+                      write: 0
+                    input: 10
+                    output: 5
+                    reasoning: 0
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data:
+                - id: ses_c
+                  parentID: ses_b
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Active child
+                - id: ses_b
+                  parentID: ses_a
+                  time:
+                    created: 1792768300000
+                    updated: 1792768594000
+                  title: Idle middle
+        result:
+          activeJson: '{"data":{"ses_c":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_a | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_c/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_c/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[{"id":"ses_c","parentID":"ses_b","time":{"created":1792768400000,"updated":1792768595000},"title":"Active child"},{"id":"ses_b","parentID":"ses_a","time":{"created":1792768300000,"updated":1792768594000},"title":"Idle middle"},{"id":"ses_a","location":{"directory":"/w/project"},"model":{"id":"glm-5.3"},"time":{"created":1792768000000,"updated":1792768596239},"title":"Missing root","tokens":{"cache":{"read":100,"write":0},"input":10,"output":5,"reasoning":0}}]}'
+      # An active entry whose whole parent chain is listed triggers no
+      # ancestor lookup: the climb reaches the listed root and stops.
+      - params:
+          - activeResponse:
+              data:
+                ses_p:
+                  type: running
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data:
+                - id: ses_p
+                  parentID: ses_q
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Active child
+                - id: ses_q
+                  time:
+                    created: 1792768300000
+                    updated: 1792768594000
+                  title: Listed root
+        result:
+          activeJson: '{"data":{"ses_p":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_p/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_p/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[{"id":"ses_p","parentID":"ses_q","time":{"created":1792768400000,"updated":1792768595000},"title":"Active child"},{"id":"ses_q","time":{"created":1792768300000,"updated":1792768594000},"title":"Listed root"}]}'
+      # A cycle among listed entries (X and Y parent each other, an active
+      # child points at X) terminates the climb, fetches nothing for it and
+      # does not throw.
+      - params:
+          - activeResponse:
+              data:
+                ses_z:
+                  type: running
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data:
+                - id: ses_z
+                  parentID: ses_x
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Active child
+                - id: ses_x
+                  parentID: ses_y
+                  time:
+                    created: 1792768300000
+                    updated: 1792768594000
+                  title: Cycle X
+                - id: ses_y
+                  parentID: ses_x
+                  time:
+                    created: 1792768200000
+                    updated: 1792768593000
+                  title: Cycle Y
+        result:
+          activeJson: '{"data":{"ses_z":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_z/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_z/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[{"id":"ses_z","parentID":"ses_x","time":{"created":1792768400000,"updated":1792768595000},"title":"Active child"},{"id":"ses_x","parentID":"ses_y","time":{"created":1792768300000,"updated":1792768594000},"title":"Cycle X"},{"id":"ses_y","parentID":"ses_x","time":{"created":1792768200000,"updated":1792768593000},"title":"Cycle Y"}]}'
+      # Cap ordering: with more absent active ids than the cap (21 vs
+      # constant.sessions.opencodeQuery.missingSessionLookupLimit of 20)
+      # plus one missing ancestor, only the absent active ids are looked
+      # up; ses_cap21 and the missing ancestor ses_ghost get no lookup. The
+      # ordering is deliberate: a session that is active yet missing from
+      # the list would otherwise be invisible, while an unlisted ancestor
+      # only loses its stacking.
+      - params:
+          - activeResponse:
+              data:
+                ses_cap01:
+                  type: running
+                ses_cap02:
+                  type: running
+                ses_cap03:
+                  type: running
+                ses_cap04:
+                  type: running
+                ses_cap05:
+                  type: running
+                ses_cap06:
+                  type: running
+                ses_cap07:
+                  type: running
+                ses_cap08:
+                  type: running
+                ses_cap09:
+                  type: running
+                ses_cap10:
+                  type: running
+                ses_cap11:
+                  type: running
+                ses_cap12:
+                  type: running
+                ses_cap13:
+                  type: running
+                ses_cap14:
+                  type: running
+                ses_cap15:
+                  type: running
+                ses_cap16:
+                  type: running
+                ses_cap17:
+                  type: running
+                ses_cap18:
+                  type: running
+                ses_cap19:
+                  type: running
+                ses_cap20:
+                  type: running
+                ses_cap21:
+                  type: running
+                ses_child:
+                  type: running
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionsResponse:
+              data:
+                - id: ses_child
+                  parentID: ses_ghost
+                  time:
+                    created: 1792768400000
+                    updated: 1792768595000
+                  title: Active child
+        result:
+          activeJson: '{"data":{"ses_cap01":{"type":"running"},"ses_cap02":{"type":"running"},"ses_cap03":{"type":"running"},"ses_cap04":{"type":"running"},"ses_cap05":{"type":"running"},"ses_cap06":{"type":"running"},"ses_cap07":{"type":"running"},"ses_cap08":{"type":"running"},"ses_cap09":{"type":"running"},"ses_cap10":{"type":"running"},"ses_cap11":{"type":"running"},"ses_cap12":{"type":"running"},"ses_cap13":{"type":"running"},"ses_cap14":{"type":"running"},"ses_cap15":{"type":"running"},"ses_cap16":{"type":"running"},"ses_cap17":{"type":"running"},"ses_cap18":{"type":"running"},"ses_cap19":{"type":"running"},"ses_cap20":{"type":"running"},"ses_cap21":{"type":"running"},"ses_child":{"type":"running"}}}'
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap01/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap02/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap03/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap04/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap05/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap06/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap07/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap08/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap09/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap10/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap11/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap12/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap13/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap14/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap15/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap16/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap17/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap18/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap19/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap20/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap21/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_cap21/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/form | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session/ses_child/permission | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          formsJson: '[]'
+          permissionsJson: '[]'
+          resolved: payloads
+          sessionsJson: '{"data":[{"id":"ses_child","parentID":"ses_ghost","time":{"created":1792768400000,"updated":1792768595000},"title":"Active child"}]}'
   fetchSessionsUsingDefaultHome:
     terms:
       # Constructing the service without params resolves the service file
@@ -183,7 +752,7 @@ methods:
         result:
           activeJson: '{"data":{}}'
           fetchCalls:
-            - 'http://127.0.0.1:49374/api/session | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+            - 'http://127.0.0.1:49374/api/session?limit=100 | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
             - 'http://127.0.0.1:49374/api/session/active | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
           formsJson: '[]'
           permissionsJson: '[]'

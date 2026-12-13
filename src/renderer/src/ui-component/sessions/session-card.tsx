@@ -7,10 +7,11 @@ import { SessionsSessionExpandButton } from '#src/renderer/src/ui-component/sess
 import { SessionsSessionFinishedPulse } from '#src/renderer/src/ui-component/sessions/session-finished-pulse'
 import { SessionsSessionFocusButton } from '#src/renderer/src/ui-component/sessions/session-focus-button'
 import { SessionsSessionOriginIcon } from '#src/renderer/src/ui-component/sessions/session-origin-icon'
+import { SessionsSessionStack } from '#src/renderer/src/ui-component/sessions/session-stack'
+import { SessionsSubagentsSection } from '#src/renderer/src/ui-component/sessions/session-subagents-section'
 import { SessionsSessionTranscriptChips } from '#src/renderer/src/ui-component/sessions/session-transcript-chips'
 import { SessionsSessionWaitingPulse } from '#src/renderer/src/ui-component/sessions/session-waiting-pulse'
 import { constant } from '#src/renderer/src/util/constant'
-import { dateUtil } from '#src/renderer/src/util/date-util'
 import { SessionKindMapper } from '#src/shared/business/enum/session-kind-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo, type SessionTranscriptStats } from '#src/shared/business/model/session-model'
@@ -36,16 +37,14 @@ const resolveKindLabel = (kind: string): string => {
       return 'Interactive'
     }
 
+    case SessionKindMapper.SUBAGENT: {
+      return 'Subagent'
+    }
+
     default: {
       return kind
     }
   }
-}
-
-const resolveUptimeLabel = (params: { nowMs: number; startedAt: number }): string => {
-  const { nowMs, startedAt } = params
-
-  return `up ${dateUtil.formatDuration(nowMs - startedAt)}`
 }
 
 const resolveLastPromptPreview = (lastPrompt: string): string => {
@@ -153,75 +152,101 @@ const renderTranscriptDetails = (params: {
 export const SessionsSessionCard = (props: {
   finishedAtMs?: number
   isExpanded: boolean
+  isSubagentsExpanded: boolean
   nowMs: number
   onFocus: () => void
   onToggle: () => void
+  onToggleSubagents: () => void
   pulseMs: number
   session: SessionInfo
 }): ReactElement => {
-  const { finishedAtMs, isExpanded, nowMs, onFocus, onToggle, pulseMs, session } = props
+  const {
+    finishedAtMs,
+    isExpanded,
+    isSubagentsExpanded,
+    nowMs,
+    onFocus,
+    onToggle,
+    onToggleSubagents,
+    pulseMs,
+    session,
+  } = props
+  const subagents = session.subagents ?? []
   const transcript = session.transcript
   const sessionTitle = sessionPresentationService.resolveSessionTitle({ session })
   const sessionTitleParts = sessionPresentationService.resolveSessionTitleParts({ title: sessionTitle })
   const statusPresentation = sessionPresentationService.resolveStatusPresentation({ status: session.status })
 
   return (
-    <article
-      className={resolveCardClassName({ isRemote: session.hostId !== undefined, status: session.status })}
-      title={session.cwd}
-    >
-      <SessionsSessionFinishedPulse finishedAtMs={finishedAtMs} nowMs={nowMs} pulseMs={pulseMs} />
-      <SessionsSessionWaitingPulse isWaiting={session.status === SessionStatusMapper.WAITING} />
-      <header className="session-card-header">
-        <div className="session-card-heading">
-          <span className="session-card-origin">
-            <SessionsSessionOriginIcon isRemote={session.hostId !== undefined} />
+    <SessionsSessionStack isExpanded={isSubagentsExpanded} onToggle={onToggleSubagents} session={session}>
+      <article
+        className={resolveCardClassName({ isRemote: session.hostId !== undefined, status: session.status })}
+        title={session.cwd}
+      >
+        <SessionsSessionFinishedPulse finishedAtMs={finishedAtMs} nowMs={nowMs} pulseMs={pulseMs} />
+        <SessionsSessionWaitingPulse isWaiting={session.status === SessionStatusMapper.WAITING} />
+        <header className="session-card-header">
+          <div className="session-card-heading">
+            <span className="session-card-origin">
+              <SessionsSessionOriginIcon isRemote={session.hostId !== undefined} />
+            </span>
+            <h2 className="session-card-title">
+              {sessionTitleParts.name}
+              {sessionTitleParts.suffix !== undefined && (
+                <span className="session-card-title-suffix"> ({sessionTitleParts.suffix})</span>
+              )}
+            </h2>
+          </div>
+          <span className={statusPresentation.badgeClassName}>
+            <span className={statusPresentation.dotClassName} />
+            {statusPresentation.label}
           </span>
-          <h2 className="session-card-title">
-            {sessionTitleParts.name}
-            {sessionTitleParts.suffix !== undefined && (
-              <span className="session-card-title-suffix"> ({sessionTitleParts.suffix})</span>
-            )}
-          </h2>
-        </div>
-        <span className={statusPresentation.badgeClassName}>
-          <span className={statusPresentation.dotClassName} />
-          {statusPresentation.label}
-        </span>
-        {(session.pid !== undefined || session.hostId !== undefined || session.cwd !== '') && (
-          <SessionsSessionFocusButton
-            label={resolveFocusButtonLabel({ session, title: sessionTitle })}
-            onClick={onFocus}
+          {(session.pid !== undefined || session.hostId !== undefined || session.cwd !== '') && (
+            <SessionsSessionFocusButton
+              label={resolveFocusButtonLabel({ session, title: sessionTitle })}
+              onClick={onFocus}
+            />
+          )}
+          {transcript !== undefined && (
+            <SessionsSessionExpandButton
+              isExpanded={isExpanded}
+              label={resolveExpandButtonLabel({ isExpanded, title: sessionTitle })}
+              onClick={onToggle}
+            />
+          )}
+        </header>
+        <p className="session-card-project" title={session.cwd}>
+          {sessionPresentationService.resolveProjectLabel({ cwd: session.cwd })}
+        </p>
+        {transcript !== undefined && <SessionsSessionTranscriptChips nowMs={nowMs} transcript={transcript} />}
+        {isExpanded && transcript !== undefined && renderTranscriptDetails({ session, transcript })}
+        {subagents.length > 0 && (
+          <SessionsSubagentsSection
+            isExpanded={isSubagentsExpanded}
+            nowMs={nowMs}
+            onToggle={onToggleSubagents}
+            ownStatus={session.ownStatus}
+            subagents={subagents}
           />
         )}
-        {transcript !== undefined && (
-          <SessionsSessionExpandButton
-            isExpanded={isExpanded}
-            label={resolveExpandButtonLabel({ isExpanded, title: sessionTitle })}
-            onClick={onToggle}
-          />
-        )}
-      </header>
-      <p className="session-card-project" title={session.cwd}>
-        {sessionPresentationService.resolveProjectLabel({ cwd: session.cwd })}
-      </p>
-      {transcript !== undefined && <SessionsSessionTranscriptChips nowMs={nowMs} transcript={transcript} />}
-      {isExpanded && transcript !== undefined && renderTranscriptDetails({ session, transcript })}
-      <footer className="session-card-footer">
-        <span className={`session-card-meta session-provider-chip is-${session.provider}`}>
-          <SessionsProviderIcon provider={session.provider} size={14} />
-          {sessionPresentationService.resolveProviderLabel({ provider: session.provider })}
-        </span>
-        {session.hostId !== undefined && (
-          <span className="session-card-meta session-host-chip">
-            <ServerIcon size={12} />
-            {session.hostLabel}
+        <footer className="session-card-footer">
+          <span className={`session-card-meta session-provider-chip is-${session.provider}`}>
+            <SessionsProviderIcon provider={session.provider} size={14} />
+            {sessionPresentationService.resolveProviderLabel({ provider: session.provider })}
           </span>
-        )}
-        {session.kind !== '' && <span className="session-card-meta">{resolveKindLabel(session.kind)}</span>}
-        {session.pid !== undefined && <span className="session-card-meta">pid {String(session.pid)}</span>}
-        <span className="session-card-meta">{resolveUptimeLabel({ nowMs, startedAt: session.startedAt })}</span>
-      </footer>
-    </article>
+          {session.hostId !== undefined && (
+            <span className="session-card-meta session-host-chip">
+              <ServerIcon size={12} />
+              {session.hostLabel}
+            </span>
+          )}
+          {session.kind !== '' && <span className="session-card-meta">{resolveKindLabel(session.kind)}</span>}
+          {session.pid !== undefined && <span className="session-card-meta">pid {String(session.pid)}</span>}
+          <span className="session-card-meta">
+            {sessionPresentationService.resolveUptimeLabel({ nowMs, startedAt: session.startedAt })}
+          </span>
+        </footer>
+      </article>
+    </SessionsSessionStack>
   )
 }

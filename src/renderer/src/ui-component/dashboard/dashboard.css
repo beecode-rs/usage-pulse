@@ -11,7 +11,7 @@
 }
 
 .dashboard-page .dashboard-grid {
-  grid-auto-rows: 1fr;
+  align-items: start;
 }
 
 .dashboard-usage-box {
