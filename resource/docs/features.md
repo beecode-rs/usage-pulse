@@ -26,7 +26,7 @@ OpenCode sessions appear alongside the Claude Code ones, locally and from SSH ho
 
 <img src="../screenshots/dashboard.png" height="480" alt="Dashboard screen" />
 
-The landing screen is a combined at-a-glance view: one compact usage card per tracker across the top (5-hour window utilization and time until reset), then a row per running session with its status, project folder, context tokens, model, branch, and last activity. Click a row to focus that session's terminal window.
+The landing screen is a combined at-a-glance view: one compact usage card per tracker across the top (5-hour window utilization and time until reset), then a row per running session with its status, project folder, context tokens, model, branch, and last activity. Each usage card carries a refresh button that polls its tracker right away, plus a thin progress bar along the bottom border that fills up until the next automatic poll (hidden while the tracker is paused). Click a row to focus that session's terminal window.
 
 ## Scheduling
 

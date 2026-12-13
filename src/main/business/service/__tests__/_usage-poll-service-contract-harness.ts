@@ -2,7 +2,9 @@ import { vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: (): string => '/tmp' } }))
 
+import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
+import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
 import { _UsagePollService } from '#src/main/business/service/usage-poll-service-singleton'
 import { type UsageProvider } from '#src/main/business/service/usage-provider/index'
 import { type ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access-token-source-enum'
@@ -202,6 +204,57 @@ export const usagePollServiceContractHarness = {
       lastAccessToken: provider.lastAccessToken,
       outcomeErrorMessage: outcome.outcomeErrorMessage,
       refreshCommandUsed: service.refreshCommandUsed,
+    }
+  },
+
+  async refreshTrackerEmittedNextRefreshDeltas(params: {
+    advanceBeforeManualRefreshMs: number
+    intervalMs: number
+  }): Promise<{ isRefreshing: boolean; nextRefreshDeltaMs?: number }[]> {
+    const { advanceBeforeManualRefreshMs, intervalMs } = params
+    const settings = resolveScenarioSettings({ intervalMs })
+    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000_000)
+    const service = new ProbeUsagePollService()
+    const emitted: { isRefreshing: boolean; nextRefreshDeltaMs?: number }[] = []
+    const subscription = appEventBusSingleton().subscribe({
+      listener: (snapshot) => {
+        const provider = snapshot.providers[0]
+
+        if (provider === undefined) {
+          return
+        }
+
+        const resolveNextRefreshDeltaMs = (): number | undefined => {
+          if (provider.nextRefreshAt === undefined) {
+            return undefined
+          }
+
+          return provider.nextRefreshAt - Date.now()
+        }
+
+        emitted.push({
+          isRefreshing: provider.isRefreshing ?? false,
+          nextRefreshDeltaMs: resolveNextRefreshDeltaMs(),
+        })
+      },
+      type: AppEventType.USAGE_SNAPSHOT,
+    })
+
+    try {
+      await service.start()
+      service.setWindowVisibility({ isVisible: true })
+      await flushAsyncWork()
+      await advanceScenarioMs({ ms: advanceBeforeManualRefreshMs })
+      await service.refreshTracker({ trackerId: 'scenario-tracker' })
+
+      return emitted
+    } finally {
+      subscription.unsubscribe()
+      service.stop()
+      fetchSpy.mockRestore()
+      vi.useRealTimers()
     }
   },
 

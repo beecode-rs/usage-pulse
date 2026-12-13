@@ -66,6 +66,7 @@ export class _UsagePollService {
       clearTimeout(timer)
     })
     this._timerByTrackerId.clear()
+    this._nextPollAtByTrackerId.clear()
   }
 
   setWindowVisibility(params: { isVisible: boolean }): void {
@@ -115,9 +116,7 @@ export class _UsagePollService {
 
     this._cancelTrackerTimer({ trackerId: tracker.id })
 
-    const isPollApplied = await this._pollTrackerOnce({ tracker })
-
-    this._rescheduleTrackerAfterPoll({ isPollApplied, trackerId: tracker.id })
+    await this._pollTrackerOnce({ tracker })
   }
 
   async setTrackerPaused(params: { isAutoRefreshPaused: boolean; trackerId: string }): Promise<SettingsModel> {
@@ -150,7 +149,7 @@ export class _UsagePollService {
     })
   }
 
-  protected async _pollTrackerOnce(params: { tracker: TrackerConfig }): Promise<boolean> {
+  protected async _pollTrackerOnce(params: { tracker: TrackerConfig }): Promise<void> {
     const { tracker } = params
     const generation = this._beginTrackerPoll({ trackerId: tracker.id })
     this._refreshingTrackerIds.add(tracker.id)
@@ -159,15 +158,14 @@ export class _UsagePollService {
     const providerSnapshot = await this._pollTracker({ tracker })
 
     if (generation !== this._generationByTrackerId.get(tracker.id)) {
-      return false
+      return
     }
 
     this._snapshotByTrackerId.set(tracker.id, providerSnapshot)
     this._refreshingTrackerIds.delete(tracker.id)
     this._persistSnapshots()
+    this._rescheduleTrackerAfterPoll({ trackerId: tracker.id })
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
-
-    return true
   }
 
   protected _beginTrackerPoll(params: { trackerId: string }): number {
@@ -244,6 +242,7 @@ export class _UsagePollService {
 
     if (resumeDelayMs > 0) {
       this._scheduleTracker({ delayMs: resumeDelayMs, tracker })
+      appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
 
       return
     }
@@ -425,12 +424,8 @@ export class _UsagePollService {
     return tracker.accessToken
   }
 
-  protected _rescheduleTrackerAfterPoll(params: { isPollApplied: boolean; trackerId: string }): void {
-    const { isPollApplied, trackerId } = params
-    if (!isPollApplied) {
-      return
-    }
-
+  protected _rescheduleTrackerAfterPoll(params: { trackerId: string }): void {
+    const { trackerId } = params
     if (!this._isPollingEnabled()) {
       return
     }
@@ -460,14 +455,16 @@ export class _UsagePollService {
 
   protected async _onTrackerTimer(params: { tracker: TrackerConfig }): Promise<void> {
     const { tracker } = params
-    const isPollApplied = await this._pollTrackerOnce({ tracker })
+    this._cancelTrackerTimer({ trackerId: tracker.id })
 
-    this._rescheduleTrackerAfterPoll({ isPollApplied, trackerId: tracker.id })
+    await this._pollTrackerOnce({ tracker })
   }
 
   protected _cancelTrackerTimer(params: { trackerId: string }): void {
     const { trackerId } = params
     const timer = this._timerByTrackerId.get(trackerId)
+
+    this._nextPollAtByTrackerId.delete(trackerId)
 
     if (timer === undefined) {
       return
