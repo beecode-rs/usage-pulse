@@ -4,7 +4,6 @@ import { AppViewIdMapper } from '#src/renderer/src/business/enum/app-view-id-map
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
-import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { DashboardEmptyBox } from '#src/renderer/src/ui-component/dashboard/empty-box'
 import { DashboardSessionBox } from '#src/renderer/src/ui-component/dashboard/session-box'
 import { DashboardUsageBox } from '#src/renderer/src/ui-component/dashboard/usage-box'
@@ -27,6 +26,7 @@ export const DashboardPage = (props: {
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot | undefined>(undefined)
   const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
+  const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
   const [focusErrorMessage, setFocusErrorMessage] = useState('')
   const [sessionsErrorMessage, setSessionsErrorMessage] = useState('')
 
@@ -47,6 +47,26 @@ export const DashboardPage = (props: {
       setUsageSnapshot(currentSnapshot)
     } catch {
       return
+    }
+  }
+
+  const refreshTracker = async (params: { trackerId: string }): Promise<void> => {
+    const { trackerId } = params
+
+    setRefreshingTrackerIds((currentIds) => {
+      return [...currentIds, trackerId]
+    })
+
+    try {
+      await usageClientService.refreshTracker({ trackerId })
+    } catch {
+      return
+    } finally {
+      setRefreshingTrackerIds((currentIds) => {
+        return currentIds.filter((currentId) => {
+          return currentId !== trackerId
+        })
+      })
     }
   }
 
@@ -125,9 +145,6 @@ export const DashboardPage = (props: {
   }, [])
 
   const providerSnapshots = usageSnapshot?.providers ?? []
-  const refreshIntervalMsByTrackerId = new UsageStalenessService().resolveRefreshIntervalMsByTrackerId({
-    trackers: settings?.trackers ?? [],
-  })
   const sessions = sessionSnapshot?.sessions ?? []
   const isLoading = usageSnapshot === undefined && sessionSnapshot === undefined && sessionsErrorMessage === ''
   const isUsageEmpty = usageSnapshot !== undefined && providerSnapshots.length === 0
@@ -146,11 +163,22 @@ export const DashboardPage = (props: {
       <main className="dashboard-grid">
         {isLoading && <p className="dashboard-empty">Loading…</p>}
         {providerSnapshots.map((providerSnapshot) => {
+          const trackerConfig = settings?.trackers.find((tracker) => {
+            return tracker.id === providerSnapshot.trackerId
+          })
+
           return (
             <DashboardUsageBox
+              isAutoRefreshPaused={trackerConfig?.isAutoRefreshPaused ?? providerSnapshot.isAutoRefreshPaused ?? false}
+              isRefreshing={
+                refreshingTrackerIds.includes(providerSnapshot.trackerId) || (providerSnapshot.isRefreshing ?? false)
+              }
               key={providerSnapshot.trackerId}
+              onRefresh={() => {
+                void refreshTracker({ trackerId: providerSnapshot.trackerId })
+              }}
               providerSnapshot={providerSnapshot}
-              refreshIntervalMs={refreshIntervalMsByTrackerId[providerSnapshot.trackerId]}
+              refreshIntervalMs={trackerConfig?.refreshIntervalMs ?? providerSnapshot.refreshIntervalMs}
             />
           )
         })}

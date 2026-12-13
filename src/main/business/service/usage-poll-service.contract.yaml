@@ -86,6 +86,23 @@ methods:
           lastAccessToken: stale-access-token
           outcomeErrorMessage: ''
           refreshCommandUsed: ''
+  refreshTrackerEmittedNextRefreshDeltas:
+    terms:
+      # Each poll emits twice: once while refreshing (nextRefreshAt cleared) and once after
+      # rescheduling (nextRefreshAt set to a full interval from now). A manual refresh mid-cycle
+      # resets the emitted nextRefreshAt to a fresh interval instead of leaving the stale one.
+      - params:
+          - advanceBeforeManualRefreshMs: 400
+            intervalMs: 1000
+        result:
+          - isRefreshing: true
+            nextRefreshDeltaMs: !undefined
+          - isRefreshing: false
+            nextRefreshDeltaMs: 1000
+          - isRefreshing: true
+            nextRefreshDeltaMs: !undefined
+          - isRefreshing: false
+            nextRefreshDeltaMs: 1000
   windowVisibilityMatrixPollCounts:
     terms:
       # Mobile server disabled: a hidden window at start polls nothing, showing

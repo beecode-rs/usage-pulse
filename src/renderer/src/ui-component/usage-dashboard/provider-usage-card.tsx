@@ -1,11 +1,13 @@
 import type { ReactElement } from 'react'
 
+import { refreshProgressService } from '#src/renderer/src/business/service/refresh-progress-service'
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
-import { RefreshIcon } from '#src/renderer/src/ui-component/icon/refresh-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
+import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
+import { UsageDashboardRefreshProgressBar } from '#src/renderer/src/ui-component/usage-dashboard/refresh-progress-bar'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { UsageDashboardUsageWindowBox } from '#src/renderer/src/ui-component/usage-dashboard/usage-window-box'
 import { dateUtil } from '#src/renderer/src/util/date-util'
@@ -61,14 +63,6 @@ export const UsageDashboardProviderUsageCard = (props: {
     }
 
     return classNames.join(' ')
-  }
-
-  const resolveRefreshButtonClassName = (): string => {
-    if (isRefreshing) {
-      return 'provider-card-refresh is-refreshing'
-    }
-
-    return 'provider-card-refresh'
   }
 
   const resolvePauseButtonClassName = (): string => {
@@ -262,22 +256,16 @@ export const UsageDashboardProviderUsageCard = (props: {
     )
   }
 
-  const resolveRefreshProgressPercent = (): number | undefined => {
-    if (isAutoRefreshPaused || providerSnapshot.nextRefreshAt === undefined || refreshIntervalMs === undefined) {
-      return undefined
-    }
-
-    const remainingMs = Math.max(0, providerSnapshot.nextRefreshAt - nowMs)
-    const elapsedMs = refreshIntervalMs - remainingMs
-
-    return Math.min(100, Math.max(0, (elapsedMs / refreshIntervalMs) * 100))
-  }
-
   const pauseButtonLabel = resolvePauseButtonLabel()
   const footerItems = [renderLastFetchedItem(), renderIntervalItem()].filter((item): item is ReactElement => {
     return item !== undefined
   })
-  const refreshProgressPercent = resolveRefreshProgressPercent()
+  const refreshProgressPercent = refreshProgressService.resolvePercent({
+    isAutoRefreshPaused,
+    nextRefreshAt: providerSnapshot.nextRefreshAt,
+    nowMs,
+    refreshIntervalMs,
+  })
   const hasFooterContent = footerItems.length > 0 || refreshProgressPercent !== undefined
 
   return (
@@ -300,16 +288,7 @@ export const UsageDashboardProviderUsageCard = (props: {
             >
               {renderPauseIcon()}
             </button>
-            <button
-              aria-label="Refresh tracker"
-              className={resolveRefreshButtonClassName()}
-              disabled={isRefreshing}
-              onClick={onRefresh}
-              title="Refresh tracker"
-              type="button"
-            >
-              <RefreshIcon />
-            </button>
+            <UsageDashboardRefreshButton isRefreshing={isRefreshing} label="Refresh tracker" onClick={onRefresh} />
             <button
               aria-label="Tracker settings"
               className="provider-card-gear"
@@ -386,16 +365,7 @@ export const UsageDashboardProviderUsageCard = (props: {
           <footer className="provider-card-footer">
             {footerItems.length > 0 && <div className="provider-card-footer-meta">{footerItems}</div>}
             {refreshProgressPercent !== undefined && (
-              <div
-                aria-label="Time until next auto-refresh"
-                aria-valuemax={100}
-                aria-valuemin={0}
-                aria-valuenow={Math.round(refreshProgressPercent)}
-                className="provider-card-progress-track"
-                role="meter"
-              >
-                <div className="provider-card-progress-fill" style={{ width: `${String(refreshProgressPercent)}%` }} />
-              </div>
+              <UsageDashboardRefreshProgressBar percent={refreshProgressPercent} />
             )}
           </footer>
         )}

@@ -1,0 +1,81 @@
+# Contract for refreshProgressService.
+# resolvePercent answers "how far along is the current auto-refresh cycle" as the share
+# of the tracker refresh interval that has already elapsed, so it reads 0 right after a
+# poll and climbs toward 100 as the next poll approaches. It is undefined whenever no
+# refresh is scheduled: the tracker is paused, no next refresh time is known, or the
+# interval is unknown. Instants outside the cycle clamp to the nearest bound.
+# All terms use refreshIntervalMs: 300000 (five minutes), so nextRefreshAt encodes the
+# elapsed share directly against nowMs.
+subject: refreshProgressService
+module: ./refresh-progress-service.js
+subjectType: function
+methods:
+  resolvePercent:
+    terms:
+      # Start of the cycle: nothing has elapsed.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 0
+            refreshIntervalMs: 300000
+        result: 0
+      # A quarter into the cycle.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 75000
+            refreshIntervalMs: 300000
+        result: 25
+      # Halfway through the cycle.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 150000
+            refreshIntervalMs: 300000
+        result: 50
+      # The scheduled refresh moment: the full interval has elapsed.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 300000
+            refreshIntervalMs: 300000
+        result: 100
+      # A refresh that is overdue (poll still in flight) stays clamped at the full bar.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 480000
+            refreshIntervalMs: 300000
+        result: 100
+      # A next refresh more than one interval away (resumed schedule, clock skew) clamps
+      # at an empty bar instead of going negative.
+      - params:
+          - nextRefreshAt: 900000
+            nowMs: 0
+            refreshIntervalMs: 300000
+        result: 0
+      # A paused tracker has no progress to show, even with a refresh time on record.
+      - params:
+          - isAutoRefreshPaused: true
+            nextRefreshAt: 300000
+            nowMs: 150000
+            refreshIntervalMs: 300000
+        result: !undefined
+      # Unpaused is the default and changes nothing.
+      - params:
+          - isAutoRefreshPaused: false
+            nextRefreshAt: 300000
+            nowMs: 150000
+            refreshIntervalMs: 300000
+        result: 50
+      # Without a scheduled refresh time there is no cycle to measure.
+      - params:
+          - nowMs: 150000
+            refreshIntervalMs: 300000
+        result: !undefined
+      # Without the interval the elapsed share cannot be scaled.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 150000
+        result: !undefined
+      # A zero or negative interval cannot be scaled without dividing by zero.
+      - params:
+          - nextRefreshAt: 300000
+            nowMs: 150000
+            refreshIntervalMs: 0
+        result: !undefined

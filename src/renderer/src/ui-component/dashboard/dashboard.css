@@ -22,6 +22,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px;
+  position: relative;
 }
 
 .dashboard-empty-box {
@@ -71,10 +72,17 @@
 }
 
 .dashboard-usage-box-header {
-  align-items: baseline;
+  align-items: center;
   display: flex;
   gap: 8px;
   justify-content: space-between;
+}
+
+.dashboard-usage-box-header-actions {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
 }
 
 .dashboard-usage-box-title {

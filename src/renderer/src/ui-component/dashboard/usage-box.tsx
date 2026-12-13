@@ -5,7 +5,9 @@ import { MenuStatusService } from '#src/renderer/src/business/service/menu-statu
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
+import { DashboardRefreshProgressBar } from '#src/renderer/src/ui-component/dashboard/refresh-progress-bar'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
+import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { constant } from '#src/renderer/src/util/constant'
 import { dateUtil } from '#src/renderer/src/util/date-util'
@@ -41,10 +43,13 @@ const resolveStatusMessage = (params: { providerSnapshot: ProviderSnapshot }): s
 }
 
 export const DashboardUsageBox = (props: {
+  isAutoRefreshPaused: boolean
+  isRefreshing: boolean
+  onRefresh: () => void
   providerSnapshot: ProviderSnapshot
   refreshIntervalMs?: number
 }): ReactElement => {
-  const { providerSnapshot, refreshIntervalMs } = props
+  const { isAutoRefreshPaused, isRefreshing, onRefresh, providerSnapshot, refreshIntervalMs } = props
   const [now, setNow] = useState((): number => {
     return Date.now()
   })
@@ -240,6 +245,8 @@ export const DashboardUsageBox = (props: {
     return bars
   }
 
+  const refreshButtonLabel = `Refresh ${providerSnapshot.trackerName}`
+
   return (
     <section className={resolveBoxClassName()}>
       <header className="dashboard-usage-box-header">
@@ -248,9 +255,18 @@ export const DashboardUsageBox = (props: {
           {renderStalePill()}
           {renderPeakPill()}
         </div>
-        {fiveHourWindow !== undefined && <span className="dashboard-usage-box-window">{fiveHourWindow.label}</span>}
+        <div className="dashboard-usage-box-header-actions">
+          {fiveHourWindow !== undefined && <span className="dashboard-usage-box-window">{fiveHourWindow.label}</span>}
+          <UsageDashboardRefreshButton isRefreshing={isRefreshing} label={refreshButtonLabel} onClick={onRefresh} />
+        </div>
       </header>
       {renderBody()}
+      <DashboardRefreshProgressBar
+        ariaLabel={`${providerSnapshot.trackerName} time until next auto-refresh`}
+        isAutoRefreshPaused={isAutoRefreshPaused}
+        nextRefreshAt={providerSnapshot.nextRefreshAt}
+        refreshIntervalMs={refreshIntervalMs}
+      />
     </section>
   )
 }
