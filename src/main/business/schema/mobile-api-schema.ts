@@ -46,17 +46,28 @@ const sessionTranscriptStatsSchema = z.object({
   userTurnsCount: z.number(),
   version: z.string(),
 })
+const sessionSubagentInfoSchema = z.object({
+  agent: z.string(),
+  model: z.string(),
+  name: z.string(),
+  sessionId: z.string(),
+  startedAt: z.number(),
+  status: z.enum(SessionStatusMapper),
+  updatedAt: z.number().optional(),
+})
 const sessionInfoSchema = z.object({
   cwd: z.string(),
   hostId: z.string().optional(),
   hostLabel: z.string().optional(),
   kind: z.string(),
   name: z.string(),
+  ownStatus: z.enum(SessionStatusMapper).optional(),
   pid: z.number().optional(),
   provider: z.enum(SessionProviderMapper),
   sessionId: z.string(),
   startedAt: z.number(),
   status: z.enum(SessionStatusMapper),
+  subagents: z.array(sessionSubagentInfoSchema).optional(),
   transcript: sessionTranscriptStatsSchema.optional(),
 })
 const unreachableHostSchema = z.object({

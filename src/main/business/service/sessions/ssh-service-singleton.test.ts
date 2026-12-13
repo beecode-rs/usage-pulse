@@ -122,6 +122,12 @@ const listMergedSessions = async (): Promise<{
   }
 }
 
+describe('sessions ssh remote command', () => {
+  it('requests the first hundred sessions from the remote daemon', () => {
+    expect(constant.sessions.ssh.remoteOpenCodeSessionsCommand).toContain('opencode api GET "/api/session?limit=100"')
+  })
+})
+
 describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
   '_SessionsSshService merge seams [contract supplement]',
   () => {

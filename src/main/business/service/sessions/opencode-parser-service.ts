@@ -1,11 +1,18 @@
+import { typeUtil } from '@beecode/msh-util'
 import { z } from 'zod'
 
 import { constant } from '#src/main/util/constant'
+import { SessionKindMapper } from '#src/shared/business/enum/session-kind-mapper-enum'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
-import { type SessionInfo, type SessionTranscriptStats } from '#src/shared/business/model/session-model'
+import {
+  type SessionInfo,
+  type SessionSubagentInfo,
+  type SessionTranscriptStats,
+} from '#src/shared/business/model/session-model'
 
 const openCodeSessionEntrySchema = z.object({
+  agent: z.string().catch(''),
   id: z.string(),
   location: z.object({ directory: z.string().catch('') }).catch({ directory: '' }),
   model: z.object({ id: z.string().catch('') }).catch({ id: '' }),
@@ -28,6 +35,13 @@ const openCodeSessionEntrySchema = z.object({
 
 type OpenCodeSessionEntry = z.infer<typeof openCodeSessionEntrySchema>
 
+type OpenCodeRootAncestor = { kind: 'archived' } | { kind: 'root'; rootId: string } | { kind: 'unresolved' }
+
+type OpenCodeSubagentGroups = {
+  orphanEntries: OpenCodeSessionEntry[]
+  subagentsByRootId: Map<string, SessionSubagentInfo[]>
+}
+
 const openCodeSessionsEnvelopeSchema = z.object({ data: z.array(z.unknown()).catch([]) }).catch({ data: [] })
 
 const openCodeActiveEnvelopeSchema = z.object({ data: z.record(z.string(), z.unknown()).catch({}) }).catch({ data: {} })
@@ -47,10 +61,9 @@ export class SessionsOpenCodeParserService {
     const tuiDirectories = params.tuiDirectories ?? []
     const activeSessionIds = this._resolveActiveSessionIds({ active })
     const waitingSessionIds = this._resolveWaitingSessionIds({ forms, permissions })
+    const entriesById = this._parseAllEntries({ sessions })
 
-    return this._resolveSessionEntries({ activeSessionIds, nowMs, sessions, tuiDirectories }).map((entry) => {
-      return this._buildSessionInfo({ activeSessionIds, entry, waitingSessionIds })
-    })
+    return this._resolveSessions({ activeSessionIds, entriesById, nowMs, tuiDirectories, waitingSessionIds })
   }
 
   parseRemoteEnvelope(params: { stdout: string }): {
@@ -111,53 +124,229 @@ export class SessionsOpenCodeParserService {
     )
   }
 
-  protected _resolveSessionEntries(params: {
-    activeSessionIds: Set<string>
-    nowMs: number
-    sessions: unknown
-    tuiDirectories: string[]
-  }): OpenCodeSessionEntry[] {
-    const { activeSessionIds, nowMs, sessions, tuiDirectories } = params
+  protected _parseAllEntries(params: { sessions: unknown }): Map<string, OpenCodeSessionEntry> {
+    const { sessions } = params
     const parsedEnvelope = openCodeSessionsEnvelopeSchema.parse(sessions)
 
-    return parsedEnvelope.data.reduce<OpenCodeSessionEntry[]>((entries, rawEntry) => {
-      return this._appendVisibleSessionEntry({ activeSessionIds, entries, nowMs, rawEntry, tuiDirectories })
-    }, [])
+    return new Map<string, OpenCodeSessionEntry>(
+      parsedEnvelope.data.flatMap((rawEntry): [string, OpenCodeSessionEntry][] => {
+        const parsedEntry = openCodeSessionEntrySchema.safeParse(rawEntry)
+
+        if (!parsedEntry.success) {
+          return []
+        }
+
+        return [[parsedEntry.data.id, parsedEntry.data]]
+      }),
+    )
   }
 
-  protected _appendVisibleSessionEntry(params: {
+  protected _resolveSessions(params: {
     activeSessionIds: Set<string>
-    entries: OpenCodeSessionEntry[]
+    entriesById: Map<string, OpenCodeSessionEntry>
     nowMs: number
-    rawEntry: unknown
     tuiDirectories: string[]
-  }): OpenCodeSessionEntry[] {
-    const { activeSessionIds, entries, nowMs, rawEntry, tuiDirectories } = params
-    const parsedEntry = openCodeSessionEntrySchema.safeParse(rawEntry)
+    waitingSessionIds: Set<string>
+  }): SessionInfo[] {
+    const { activeSessionIds, entriesById, nowMs, tuiDirectories, waitingSessionIds } = params
+    const { orphanEntries, subagentsByRootId } = this._resolveSubagentGroups({
+      activeSessionIds,
+      entriesById,
+      waitingSessionIds,
+    })
+    const rootSessions = this._resolveRootSessions({
+      activeSessionIds,
+      entriesById,
+      nowMs,
+      subagentsByRootId,
+      tuiDirectories,
+      waitingSessionIds,
+    })
+    const orphanSessions = this._resolveOrphanSessions({ activeSessionIds, orphanEntries, waitingSessionIds })
 
-    if (
-      !parsedEntry.success ||
-      !this._isVisibleEntry({ activeSessionIds, entry: parsedEntry.data, nowMs, tuiDirectories })
-    ) {
-      return entries
+    return [...rootSessions, ...orphanSessions]
+  }
+
+  protected _resolveSubagentGroups(params: {
+    activeSessionIds: Set<string>
+    entriesById: Map<string, OpenCodeSessionEntry>
+    waitingSessionIds: Set<string>
+  }): OpenCodeSubagentGroups {
+    const { activeSessionIds, entriesById, waitingSessionIds } = params
+
+    return [...entriesById.values()]
+      .filter((entry) => {
+        return entry.parentID !== undefined
+      })
+      .reduce<OpenCodeSubagentGroups>(
+        (groups, entry) => {
+          return this._appendActiveChildGroup({ activeSessionIds, entriesById, entry, groups, waitingSessionIds })
+        },
+        { orphanEntries: [], subagentsByRootId: new Map() },
+      )
+  }
+
+  protected _appendActiveChildGroup(params: {
+    activeSessionIds: Set<string>
+    entriesById: Map<string, OpenCodeSessionEntry>
+    entry: OpenCodeSessionEntry
+    groups: OpenCodeSubagentGroups
+    waitingSessionIds: Set<string>
+  }): OpenCodeSubagentGroups {
+    const { activeSessionIds, entriesById, entry, groups, waitingSessionIds } = params
+    const ownStatus = this._resolveSessionStatus({ activeSessionIds, sessionId: entry.id, waitingSessionIds })
+
+    if (ownStatus === SessionStatusMapper.IDLE || entry.time.archived !== undefined) {
+      return groups
     }
 
-    return [...entries, parsedEntry.data]
+    const ancestor = this._resolveRootAncestor({ depth: 0, entriesById, entry, visited: new Set<string>() })
+
+    switch (ancestor.kind) {
+      case 'archived': {
+        return groups
+      }
+
+      case 'root': {
+        return {
+          orphanEntries: groups.orphanEntries,
+          subagentsByRootId: this._appendRootSubagent({
+            entry,
+            groups,
+            rootId: ancestor.rootId,
+            status: ownStatus,
+          }),
+        }
+      }
+
+      case 'unresolved': {
+        return {
+          orphanEntries: [...groups.orphanEntries, entry],
+          subagentsByRootId: groups.subagentsByRootId,
+        }
+      }
+
+      default: {
+        throw typeUtil.exhaustiveError('unsupported root ancestor kind [kind]', ancestor)
+      }
+    }
   }
 
-  protected _isVisibleEntry(params: {
+  protected _appendRootSubagent(params: {
+    entry: OpenCodeSessionEntry
+    groups: OpenCodeSubagentGroups
+    rootId: string
+    status: SessionStatusMapper
+  }): Map<string, SessionSubagentInfo[]> {
+    const { entry, groups, rootId, status } = params
+    const subagent = this._buildSubagentInfo({ entry, status })
+    const rootSubagents = [...(groups.subagentsByRootId.get(rootId) ?? []), subagent]
+
+    return new Map([...groups.subagentsByRootId, [rootId, rootSubagents]])
+  }
+
+  protected _resolveRootAncestor(params: {
+    depth: number
+    entriesById: Map<string, OpenCodeSessionEntry>
+    entry: OpenCodeSessionEntry
+    visited: Set<string>
+  }): OpenCodeRootAncestor {
+    const { depth, entriesById, entry, visited } = params
+
+    if (entry.time.archived !== undefined) {
+      return { kind: 'archived' }
+    }
+
+    if (entry.parentID === undefined) {
+      return { kind: 'root', rootId: entry.id }
+    }
+
+    if (depth >= constant.sessions.opencodeQuery.maxParentDepth) {
+      return { kind: 'unresolved' }
+    }
+
+    const parentEntry = entriesById.get(entry.parentID)
+
+    if (parentEntry === undefined || visited.has(entry.parentID)) {
+      return { kind: 'unresolved' }
+    }
+
+    return this._resolveRootAncestor({
+      depth: depth + 1,
+      entriesById,
+      entry: parentEntry,
+      visited: new Set([...visited, entry.parentID]),
+    })
+  }
+
+  protected _resolveRootSessions(params: {
+    activeSessionIds: Set<string>
+    entriesById: Map<string, OpenCodeSessionEntry>
+    nowMs: number
+    subagentsByRootId: Map<string, SessionSubagentInfo[]>
+    tuiDirectories: string[]
+    waitingSessionIds: Set<string>
+  }): SessionInfo[] {
+    const { activeSessionIds, entriesById, nowMs, subagentsByRootId, tuiDirectories, waitingSessionIds } = params
+
+    return [...entriesById.values()]
+      .filter((entry) => {
+        return entry.parentID === undefined
+      })
+      .filter((entry) => {
+        return this._isVisibleRootEntry({
+          activeSessionIds,
+          entry,
+          nowMs,
+          subagents: subagentsByRootId.get(entry.id) ?? [],
+          tuiDirectories,
+          waitingSessionIds,
+        })
+      })
+      .map((entry) => {
+        return this._buildSessionInfo({
+          activeSessionIds,
+          entry,
+          kind: '',
+          subagents: this._sortSubagents({ subagents: subagentsByRootId.get(entry.id) ?? [] }),
+          waitingSessionIds,
+        })
+      })
+  }
+
+  protected _resolveOrphanSessions(params: {
+    activeSessionIds: Set<string>
+    orphanEntries: OpenCodeSessionEntry[]
+    waitingSessionIds: Set<string>
+  }): SessionInfo[] {
+    const { activeSessionIds, orphanEntries, waitingSessionIds } = params
+
+    return orphanEntries.map((entry) => {
+      return this._buildSessionInfo({
+        activeSessionIds,
+        entry,
+        kind: SessionKindMapper.SUBAGENT,
+        subagents: [],
+        waitingSessionIds,
+      })
+    })
+  }
+
+  protected _isVisibleRootEntry(params: {
     activeSessionIds: Set<string>
     entry: OpenCodeSessionEntry
     nowMs: number
+    subagents: SessionSubagentInfo[]
     tuiDirectories: string[]
+    waitingSessionIds: Set<string>
   }): boolean {
-    const { activeSessionIds, entry, nowMs, tuiDirectories } = params
+    const { activeSessionIds, entry, nowMs, subagents, tuiDirectories, waitingSessionIds } = params
 
-    if (entry.parentID !== undefined || entry.time.archived !== undefined) {
+    if (entry.time.archived !== undefined) {
       return false
     }
 
-    if (activeSessionIds.has(entry.id)) {
+    if (activeSessionIds.has(entry.id) || waitingSessionIds.has(entry.id) || subagents.length > 0) {
       return true
     }
 
@@ -198,25 +387,113 @@ export class SessionsOpenCodeParserService {
   protected _buildSessionInfo(params: {
     activeSessionIds: Set<string>
     entry: OpenCodeSessionEntry
+    kind: string
+    subagents: SessionSubagentInfo[]
     waitingSessionIds: Set<string>
   }): SessionInfo {
-    const { activeSessionIds, entry, waitingSessionIds } = params
+    const { activeSessionIds, entry, kind, subagents, waitingSessionIds } = params
+    const ownStatus = this._resolveSessionStatus({ activeSessionIds, sessionId: entry.id, waitingSessionIds })
     const session: SessionInfo = {
       cwd: entry.location.directory,
-      kind: '',
+      kind,
       name: entry.title,
       provider: SessionProviderMapper.OPENCODE,
       sessionId: entry.id,
       startedAt: entry.time.created,
-      status: this._resolveSessionStatus({ activeSessionIds, sessionId: entry.id, waitingSessionIds }),
+      status: this._resolveEffectiveStatus({ ownStatus, subagents }),
     }
+    const sessionWithSubagents = this._attachSubagents({ ownStatus, session, subagents })
     const transcript = this._resolveTranscript({ entry })
 
     if (transcript === undefined) {
+      return sessionWithSubagents
+    }
+
+    return { ...sessionWithSubagents, transcript }
+  }
+
+  protected _attachSubagents(params: {
+    ownStatus: SessionStatusMapper
+    session: SessionInfo
+    subagents: SessionSubagentInfo[]
+  }): SessionInfo {
+    const { ownStatus, session, subagents } = params
+
+    if (subagents.length === 0) {
       return session
     }
 
-    return { ...session, transcript }
+    return { ...session, ownStatus, subagents }
+  }
+
+  protected _buildSubagentInfo(params: {
+    entry: OpenCodeSessionEntry
+    status: SessionStatusMapper
+  }): SessionSubagentInfo {
+    const { entry, status } = params
+    const subagent: SessionSubagentInfo = {
+      agent: entry.agent,
+      model: entry.model.id,
+      name: entry.title,
+      sessionId: entry.id,
+      startedAt: entry.time.created,
+      status,
+    }
+
+    if (entry.time.updated === undefined) {
+      return subagent
+    }
+
+    return { ...subagent, updatedAt: entry.time.updated }
+  }
+
+  protected _sortSubagents(params: { subagents: SessionSubagentInfo[] }): SessionSubagentInfo[] {
+    const { subagents } = params
+    const statusRankByStatus: Record<SessionStatusMapper, number> = {
+      [SessionStatusMapper.BUSY]: 1,
+      [SessionStatusMapper.IDLE]: 2,
+      [SessionStatusMapper.UNKNOWN]: 3,
+      [SessionStatusMapper.WAITING]: 0,
+    }
+
+    return [...subagents].sort((left, right) => {
+      const statusRankDiff = statusRankByStatus[left.status] - statusRankByStatus[right.status]
+
+      if (statusRankDiff !== 0) {
+        return statusRankDiff
+      }
+
+      const startedAtDiff = left.startedAt - right.startedAt
+
+      if (startedAtDiff !== 0) {
+        return startedAtDiff
+      }
+
+      return left.sessionId.localeCompare(right.sessionId)
+    })
+  }
+
+  protected _resolveEffectiveStatus(params: {
+    ownStatus: SessionStatusMapper
+    subagents: SessionSubagentInfo[]
+  }): SessionStatusMapper {
+    const { ownStatus, subagents } = params
+    const statuses = [
+      ownStatus,
+      ...subagents.map((subagent) => {
+        return subagent.status
+      }),
+    ]
+
+    if (statuses.includes(SessionStatusMapper.WAITING)) {
+      return SessionStatusMapper.WAITING
+    }
+
+    if (statuses.includes(SessionStatusMapper.BUSY)) {
+      return SessionStatusMapper.BUSY
+    }
+
+    return ownStatus
   }
 
   protected _resolveSessionStatus(params: {

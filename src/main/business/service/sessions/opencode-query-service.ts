@@ -14,6 +14,17 @@ const openCodeServiceFileSchema = z.object({
 
 const openCodeActiveIdsSchema = z.object({ data: z.record(z.string(), z.unknown()).catch({}) }).catch({ data: {} })
 
+const openCodeSessionListEntrySchema = z.object({
+  id: z.string(),
+  parentID: z.string().optional(),
+})
+
+const openCodeSessionsListEnvelopeSchema = z.looseObject({ data: z.array(z.unknown()) })
+
+const openCodeMissingSessionEnvelopeSchema = z.object({ data: z.record(z.string(), z.unknown()) })
+
+type OpenCodeSessionListEntry = z.infer<typeof openCodeSessionListEntrySchema>
+
 export class SessionsOpenCodeQueryService {
   protected readonly _homeDir: string
 
@@ -52,7 +63,7 @@ export class SessionsOpenCodeQueryService {
       httpUtil.fetchJson({
         headers,
         timeoutMs: constant.sessions.opencodeQuery.timeoutMs,
-        url: `${service.url}${constant.sessions.opencodeQuery.sessionsPath}`,
+        url: this._resolveSessionsListUrl({ serviceUrl: service.url }),
       }),
       httpUtil.fetchJson({
         headers,
@@ -61,7 +72,8 @@ export class SessionsOpenCodeQueryService {
       }),
     ])
     const activeSessionIds = this._resolveActiveSessionIds({ active })
-    const [forms, permissions] = await Promise.all([
+    const missingSessionIds = this._resolveMissingSessionIds({ activeSessionIds, sessions })
+    const [forms, permissions, recoveredEntries] = await Promise.all([
       this._fetchWaitingEntries({
         headers,
         pathSuffix: constant.sessions.opencodeQuery.formPathSuffix,
@@ -74,9 +86,27 @@ export class SessionsOpenCodeQueryService {
         serviceUrl: service.url,
         sessionIds: activeSessionIds,
       }),
+      this._fetchMissingSessionEntries({
+        headers,
+        serviceUrl: service.url,
+        sessionIds: missingSessionIds,
+      }),
     ])
 
-    return { active, forms, permissions, sessions }
+    return {
+      active,
+      forms,
+      permissions,
+      sessions: this._appendRecoveredEntries({ recoveredEntries, sessions }),
+    }
+  }
+
+  protected _resolveSessionsListUrl(params: { serviceUrl: string }): string {
+    const { serviceUrl } = params
+
+    return `${serviceUrl}${constant.sessions.opencodeQuery.sessionsPath}?limit=${String(
+      constant.sessions.opencodeQuery.sessionsLimit,
+    )}`
   }
 
   protected _resolveActiveSessionIds(params: { active: unknown }): string[] {
@@ -84,6 +114,166 @@ export class SessionsOpenCodeQueryService {
     const parsedActive = openCodeActiveIdsSchema.parse(active)
 
     return Object.keys(parsedActive.data)
+  }
+
+  protected _resolveMissingSessionIds(params: { activeSessionIds: string[]; sessions: unknown }): string[] {
+    const { activeSessionIds, sessions } = params
+    const parsedEnvelope = openCodeSessionsListEnvelopeSchema.safeParse(sessions)
+
+    if (!parsedEnvelope.success) {
+      return []
+    }
+
+    const listEntries = this._resolveSessionListEntries({ rawEntries: parsedEnvelope.data.data })
+    const presentSessionIds = new Set(
+      listEntries.map((entry) => {
+        return entry.id
+      }),
+    )
+    const absentActiveSessionIds = activeSessionIds.filter((sessionId) => {
+      return !presentSessionIds.has(sessionId)
+    })
+    const missingAncestorIds = this._resolveMissingAncestorIds({ activeSessionIds, listEntries, presentSessionIds })
+
+    return [...new Set([...absentActiveSessionIds, ...missingAncestorIds])].slice(
+      0,
+      constant.sessions.opencodeQuery.missingSessionLookupLimit,
+    )
+  }
+
+  protected _resolveSessionListEntries(params: { rawEntries: unknown[] }): OpenCodeSessionListEntry[] {
+    const { rawEntries } = params
+
+    return rawEntries.flatMap((rawEntry) => {
+      const parsedEntry = openCodeSessionListEntrySchema.safeParse(rawEntry)
+
+      if (!parsedEntry.success) {
+        return []
+      }
+
+      return [parsedEntry.data]
+    })
+  }
+
+  protected _resolveMissingAncestorIds(params: {
+    activeSessionIds: string[]
+    listEntries: OpenCodeSessionListEntry[]
+    presentSessionIds: Set<string>
+  }): string[] {
+    const { activeSessionIds, listEntries, presentSessionIds } = params
+    const parentIDById = new Map(
+      listEntries.map((entry): [string, string | undefined] => {
+        return [entry.id, entry.parentID]
+      }),
+    )
+
+    return listEntries
+      .filter((entry) => {
+        return activeSessionIds.includes(entry.id)
+      })
+      .flatMap((entry) => {
+        return this._resolveMissingAncestorId({
+          depth: 0,
+          entryId: entry.id,
+          parentIDById,
+          presentSessionIds,
+          visited: new Set<string>(),
+        })
+      })
+  }
+
+  protected _resolveMissingAncestorId(params: {
+    depth: number
+    entryId: string
+    parentIDById: Map<string, string | undefined>
+    presentSessionIds: Set<string>
+    visited: Set<string>
+  }): string[] {
+    const { depth, entryId, parentIDById, presentSessionIds, visited } = params
+    const parentID = parentIDById.get(entryId)
+
+    if (parentID === undefined) {
+      return []
+    }
+
+    if (depth >= constant.sessions.opencodeQuery.maxParentDepth) {
+      return []
+    }
+
+    if (!presentSessionIds.has(parentID)) {
+      return [parentID]
+    }
+
+    if (visited.has(parentID)) {
+      return []
+    }
+
+    return this._resolveMissingAncestorId({
+      depth: depth + 1,
+      entryId: parentID,
+      parentIDById,
+      presentSessionIds,
+      visited: new Set([...visited, parentID]),
+    })
+  }
+
+  protected async _fetchMissingSessionEntries(params: {
+    headers: Record<string, string>
+    serviceUrl: string
+    sessionIds: string[]
+  }): Promise<unknown[]> {
+    const { headers, serviceUrl, sessionIds } = params
+    const envelopes = await Promise.all(
+      sessionIds.map((sessionId) => {
+        return this._fetchMissingSessionEnvelope({ headers, serviceUrl, sessionId })
+      }),
+    )
+
+    return envelopes.flatMap((envelope) => {
+      return envelope ?? []
+    })
+  }
+
+  protected async _fetchMissingSessionEnvelope(params: {
+    headers: Record<string, string>
+    serviceUrl: string
+    sessionId: string
+  }): Promise<unknown[] | undefined> {
+    const { headers, serviceUrl, sessionId } = params
+
+    try {
+      const parsedEnvelope = await httpUtil.fetchJson({
+        headers,
+        timeoutMs: constant.sessions.opencodeQuery.timeoutMs,
+        url: `${serviceUrl}${constant.sessions.opencodeQuery.sessionPathPrefix}/${sessionId}`,
+      })
+
+      return this._resolveMissingSessionEnvelopeEntries({ envelope: parsedEnvelope })
+    } catch {
+      return undefined
+    }
+  }
+
+  protected _resolveMissingSessionEnvelopeEntries(params: { envelope: unknown }): unknown[] {
+    const { envelope } = params
+    const parsedEnvelope = openCodeMissingSessionEnvelopeSchema.safeParse(envelope)
+
+    if (!parsedEnvelope.success) {
+      return []
+    }
+
+    return [parsedEnvelope.data.data]
+  }
+
+  protected _appendRecoveredEntries(params: { recoveredEntries: unknown[]; sessions: unknown }): unknown {
+    const { recoveredEntries, sessions } = params
+    const parsedEnvelope = openCodeSessionsListEnvelopeSchema.safeParse(sessions)
+
+    if (!parsedEnvelope.success || recoveredEntries.length === 0) {
+      return sessions
+    }
+
+    return { ...parsedEnvelope.data, data: [...parsedEnvelope.data.data, ...recoveredEntries] }
   }
 
   protected async _fetchWaitingEntries(params: {

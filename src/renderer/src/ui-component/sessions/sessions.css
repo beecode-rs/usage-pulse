@@ -89,6 +89,7 @@
 }
 
 .sessions-grid {
+  align-items: start;
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -148,6 +149,78 @@
   position: relative;
 }
 
+.session-stack {
+  --session-waiting: #a78bfa;
+
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  position: relative;
+  transition: padding-bottom 0.15s ease;
+}
+
+.session-stack.is-depth-1 {
+  padding-bottom: 6px;
+}
+
+.session-stack.is-depth-2 {
+  padding-bottom: 12px;
+}
+
+.session-stack.is-empty {
+  display: contents;
+}
+
+.session-stack.is-expanded {
+  padding-bottom: 0;
+}
+
+.session-stack:not(.is-empty) > article {
+  position: relative;
+  z-index: 2;
+}
+
+.session-stack-layer {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--meter-good);
+  border-radius: 12px;
+  cursor: pointer;
+  height: 24px;
+  position: absolute;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+
+.session-stack.is-waiting .session-stack-layer {
+  border-left-color: var(--session-waiting);
+}
+
+.session-stack-layer.is-layer-1 {
+  bottom: 0;
+  left: 6px;
+  right: 6px;
+  z-index: 1;
+}
+
+.session-stack.is-depth-2 .session-stack-layer.is-layer-1 {
+  bottom: 6px;
+}
+
+.session-stack-layer.is-layer-2 {
+  bottom: 0;
+  left: 12px;
+  right: 12px;
+  z-index: 0;
+}
+
+.session-stack.is-expanded .session-stack-layer {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+}
+
 .session-finished-pulse {
   animation: session-pulse-decay 10s linear forwards;
   bottom: -1px;
@@ -190,6 +263,18 @@
   .session-finished-pulse::after {
     --session-pulse-wave: 1;
 
+    animation: none;
+  }
+
+  .session-stack {
+    transition: none;
+  }
+
+  .session-stack-layer {
+    transition: none;
+  }
+
+  .session-subagents-toggle .session-status-dot.is-busy {
     animation: none;
   }
 
@@ -385,6 +470,121 @@
   font-size: 11px;
 }
 
+.session-subagents-toggle {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 12px;
+  gap: 8px;
+  padding: 8px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.session-subagents-toggle:hover {
+  border-color: var(--ink-muted);
+}
+
+.session-subagents-toggle.is-waiting {
+  background: color-mix(in srgb, var(--session-waiting) 10%, transparent);
+  border-color: color-mix(in srgb, var(--session-waiting) 35%, transparent);
+}
+
+.session-subagents-count {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-subagents-toggle-chevron {
+  align-items: center;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.session-subagents-toggle-chevron svg {
+  transition: transform 0.15s ease;
+}
+
+.session-subagents-toggle.is-expanded .session-subagents-toggle-chevron svg {
+  transform: rotate(180deg);
+}
+
+.session-subagents-list {
+  background: color-mix(in srgb, var(--meter-track) 40%, transparent);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.session-subagents-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.session-subagents-note {
+  color: var(--ink-muted);
+  font-size: 11px;
+  margin: 0;
+}
+
+.session-subagent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.session-subagent-heading {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.session-subagent-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ink-primary);
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.4;
+  min-width: 0;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.session-subagent-status-pill {
+  background: color-mix(in srgb, var(--session-waiting) 16%, transparent);
+  border-radius: 999px;
+  color: var(--session-waiting);
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.session-subagent-meta {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 6px;
+}
+
 .session-status {
   align-items: center;
   border-radius: 999px;
@@ -432,6 +632,10 @@
 }
 
 .session-status.is-busy .session-status-dot {
+  animation: session-status-dot-pulse 1.6s ease-in-out infinite;
+}
+
+.session-subagents-toggle .session-status-dot.is-busy {
   animation: session-status-dot-pulse 1.6s ease-in-out infinite;
 }
 

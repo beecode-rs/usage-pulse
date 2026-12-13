@@ -1,0 +1,755 @@
+# Contract for the sessionPresentationService helpers behind the stacked
+# session card: a session whose snapshot carries subagents renders as a stack
+# with an expandable list of background subagents.
+#
+# resolveSubagentCountLabel builds the stack badge text ("1 active subagent"
+# for a single subagent, "N active subagents" otherwise) and appends a
+# " · M waiting" suffix once any subagent waits for input. resolveSubagentTitle
+# picks the title of one subagent row: the trimmed name, else the trimmed
+# agent, else a fixed fallback. resolveSubagentsStatus rolls the subagent
+# statuses up into the stack status: waiting as soon as any subagent waits,
+# busy otherwise. resolveTotalSubagentCount sums the subagent counts over a
+# whole session list. resolveUptimeLabel prefixes the duration between
+# startedAt and nowMs with "up " and follows dateUtil.formatDuration's unit
+# rules (under 1m below a minute, "Nm" for minutes, "Nh Nm" from an hour,
+# "Nd Nh" from a day).
+#
+# resolveRetainedSubagentKeys prunes the Set of expanded stack session keys
+# against a fresh snapshot (a key survives only while its session is present
+# and still has subagents), and resolveToggledSessionKey flips one key in the
+# Set. The runner compares results through JSON.stringify and a Set serializes
+# to {}, so those two cannot be addressed on the service directly: their terms
+# drive __tests__/_session-presentation-service-contract-harness.ts, which
+# takes the key collections as plain arrays, builds the Sets, calls the real
+# service, and returns a comparable projection (the sorted result keys,
+# whether the returned Set is the same object as the input Set, and the sorted
+# input keys after the call, which proves the input Set was not mutated). The
+# five value helpers are re-exposed by the harness as direct references to the
+# service's own functions, so their terms exercise the service without any
+# wrapping.
+subject: sessionPresentationServiceContractHarness
+module: ./__tests__/_session-presentation-service-contract-harness.js
+subjectType: function
+methods:
+  resolveRetainedSubagentKeys:
+    terms:
+      # Both expanded stacks still exist and still have subagents, so both
+      # keys survive (in a fresh Set, with the input untouched).
+      - params:
+          - expandedSubagentSessionKeys:
+              - 'local:opencode:sid-1:101'
+              - 'local:claude-code:sid-2:202'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  pid: 101
+                  provider: opencode
+                  sessionId: sid-1
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: code-explorer
+                      model: glm-4.7
+                      name: explore auth flows
+                      sessionId: sub-1
+                      startedAt: 1000
+                      status: busy
+                - cwd: /b
+                  kind: main
+                  name: s2
+                  pid: 202
+                  provider: claude-code
+                  sessionId: sid-2
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: pr-reviewer
+                      model: claude-sonnet-4
+                      name: review the pr
+                      sessionId: sub-2
+                      startedAt: 2000
+                      status: waiting
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-2:202'
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:claude-code:sid-2:202'
+            - 'local:opencode:sid-1:101'
+      # sid-2 left the snapshot between refreshes, so its expansion is dropped.
+      - params:
+          - expandedSubagentSessionKeys:
+              - 'local:opencode:sid-1:101'
+              - 'local:claude-code:sid-2:202'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  pid: 101
+                  provider: opencode
+                  sessionId: sid-1
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: code-explorer
+                      model: glm-4.7
+                      name: explore auth flows
+                      sessionId: sub-1
+                      startedAt: 1000
+                      status: busy
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-2:202'
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:opencode:sid-1:101'
+      # sid-3 still exists but its subagents array is empty, and sid-4 lost its
+      # subagents key entirely: neither is a stack anymore, so both expansions
+      # are dropped while sid-2 keeps its subagents and survives.
+      - params:
+          - expandedSubagentSessionKeys:
+              - 'local:opencode:sid-3:303'
+              - 'local:claude-code:sid-4:404'
+              - 'local:claude-code:sid-2:202'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /c
+                  kind: main
+                  name: s3
+                  pid: 303
+                  provider: opencode
+                  sessionId: sid-3
+                  startedAt: 0
+                  status: idle
+                  subagents: []
+                - cwd: /d
+                  kind: main
+                  name: s4
+                  pid: 404
+                  provider: claude-code
+                  sessionId: sid-4
+                  startedAt: 0
+                  status: idle
+                - cwd: /b
+                  kind: main
+                  name: s2
+                  pid: 202
+                  provider: claude-code
+                  sessionId: sid-2
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: pr-reviewer
+                      model: claude-sonnet-4
+                      name: review the pr
+                      sessionId: sub-2
+                      startedAt: 2000
+                      status: waiting
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-2:202'
+            - 'local:claude-code:sid-4:404'
+            - 'local:opencode:sid-3:303'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:claude-code:sid-2:202'
+      # A key that never matched any session is dropped like a stale one.
+      - params:
+          - expandedSubagentSessionKeys:
+              - 'local:opencode:sid-1:101'
+              - 'local:opencode:ghost:999'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  pid: 101
+                  provider: opencode
+                  sessionId: sid-1
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: code-explorer
+                      model: glm-4.7
+                      name: explore auth flows
+                      sessionId: sub-1
+                      startedAt: 1000
+                      status: busy
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall:
+            - 'local:opencode:ghost:999'
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:opencode:sid-1:101'
+      # An empty input set yields an empty set, still a fresh Set rather than
+      # the same object.
+      - params:
+          - expandedSubagentSessionKeys: []
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  pid: 101
+                  provider: opencode
+                  sessionId: sid-1
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: code-explorer
+                      model: glm-4.7
+                      name: explore auth flows
+                      sessionId: sub-1
+                      startedAt: 1000
+                      status: busy
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall: []
+          isSameObjectAsInput: false
+          resultKeys: []
+      # A mixed pass: sid-1 survives, sid-2 left the snapshot, sid-3 lost its
+      # subagents, and ghost never was a session.
+      - params:
+          - expandedSubagentSessionKeys:
+              - 'local:opencode:sid-1:101'
+              - 'local:claude-code:sid-2:202'
+              - 'local:opencode:sid-3:303'
+              - 'local:opencode:ghost:999'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  pid: 101
+                  provider: opencode
+                  sessionId: sid-1
+                  startedAt: 0
+                  status: busy
+                  subagents:
+                    - agent: code-explorer
+                      model: glm-4.7
+                      name: explore auth flows
+                      sessionId: sub-1
+                      startedAt: 1000
+                      status: busy
+                - cwd: /c
+                  kind: main
+                  name: s3
+                  pid: 303
+                  provider: opencode
+                  sessionId: sid-3
+                  startedAt: 0
+                  status: idle
+                  subagents: []
+              unreachableHosts: []
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-2:202'
+            - 'local:opencode:ghost:999'
+            - 'local:opencode:sid-1:101'
+            - 'local:opencode:sid-3:303'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:opencode:sid-1:101'
+  resolveSubagentCountLabel:
+    terms:
+      # One working subagent reads as a single active subagent.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+        result: '1 active subagent'
+      # The single subagent waits for input: the suffix appears even with the
+      # singular wording.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: waiting
+        result: '1 active subagent · 1 waiting'
+      # Three working subagents.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: busy
+              - agent: tester
+                model: glm-4.7
+                name: test
+                sessionId: sub-3
+                startedAt: 0
+                status: busy
+        result: '3 active subagents'
+      # Three subagents with one waiting (not the first one).
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: waiting
+              - agent: tester
+                model: glm-4.7
+                name: test
+                sessionId: sub-3
+                startedAt: 0
+                status: busy
+        result: '3 active subagents · 1 waiting'
+      # Three subagents with two waiting.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: waiting
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: busy
+              - agent: tester
+                model: glm-4.7
+                name: test
+                sessionId: sub-3
+                startedAt: 0
+                status: waiting
+        result: '3 active subagents · 2 waiting'
+      # Every subagent waits: the count still reads all of them as active.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: waiting
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: waiting
+        result: '2 active subagents · 2 waiting'
+      # No subagents at all: the plural wording with a zero count.
+      - params:
+          - subagents: []
+        result: '0 active subagents'
+  resolveSubagentsStatus:
+    terms:
+      # No subagents: nothing waits, so the stack is busy.
+      - params:
+          - subagents: []
+        result: busy
+      # One working subagent.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+        result: busy
+      # One waiting subagent.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: waiting
+        result: waiting
+      # Several working subagents.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: busy
+        result: busy
+      # A waiting subagent that is not the first still flips the roll-up.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: busy
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: waiting
+              - agent: tester
+                model: glm-4.7
+                name: test
+                sessionId: sub-3
+                startedAt: 0
+                status: busy
+        result: waiting
+      # Idle and unknown subagents do not flip the roll-up: only waiting does.
+      - params:
+          - subagents:
+              - agent: explorer
+                model: glm-4.7
+                name: explore
+                sessionId: sub-1
+                startedAt: 0
+                status: idle
+              - agent: reviewer
+                model: claude-sonnet-4
+                name: review
+                sessionId: sub-2
+                startedAt: 0
+                status: unknown
+              - agent: tester
+                model: glm-4.7
+                name: test
+                sessionId: sub-3
+                startedAt: 0
+                status: busy
+        result: busy
+  resolveSubagentTitle:
+    terms:
+      # A padded name wins and comes back trimmed.
+      - params:
+          - subagent:
+              agent: code-explorer
+              model: glm-4.7
+              name: '  explore auth flows  '
+              sessionId: sub-1
+              startedAt: 0
+              status: busy
+        result: 'explore auth flows'
+      # A blank name falls back to the agent, also trimmed.
+      - params:
+          - subagent:
+              agent: '  code-explorer  '
+              model: glm-4.7
+              name: '   '
+              sessionId: sub-1
+              startedAt: 0
+              status: waiting
+        result: 'code-explorer'
+      # Both empty: the fixed fallback.
+      - params:
+          - subagent:
+              agent: ''
+              model: glm-4.7
+              name: ''
+              sessionId: sub-1
+              startedAt: 0
+              status: busy
+        result: 'Background subagent'
+      # Both blank (whitespace only): still the fixed fallback.
+      - params:
+          - subagent:
+              agent: '   '
+              model: glm-4.7
+              name: '   '
+              sessionId: sub-1
+              startedAt: 0
+              status: busy
+        result: 'Background subagent'
+  resolveToggledSessionKey:
+    terms:
+      # An absent key is added to the existing expansions (and the input Set is
+      # left alone).
+      - params:
+          - key: 'local:opencode:sid-2:202'
+            keys:
+              - 'local:opencode:sid-1:101'
+        result:
+          inputKeysAfterCall:
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:opencode:sid-1:101'
+            - 'local:opencode:sid-2:202'
+      # A present key is removed from the expansions.
+      - params:
+          - key: 'local:opencode:sid-1:101'
+            keys:
+              - 'local:opencode:sid-1:101'
+              - 'local:claude-code:sid-4:404'
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-4:404'
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:claude-code:sid-4:404'
+      # Toggling into an empty set yields just the new key.
+      - params:
+          - key: 'local:opencode:sid-1:101'
+            keys: []
+        result:
+          inputKeysAfterCall: []
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:opencode:sid-1:101'
+      # Toggling the only key collapses the set to empty.
+      - params:
+          - key: 'local:opencode:sid-1:101'
+            keys:
+              - 'local:opencode:sid-1:101'
+        result:
+          inputKeysAfterCall:
+            - 'local:opencode:sid-1:101'
+          isSameObjectAsInput: false
+          resultKeys: []
+      # Removing one key out of many keeps the rest in a new Set.
+      - params:
+          - key: 'local:opencode:sid-2:202'
+            keys:
+              - 'local:opencode:sid-1:101'
+              - 'local:opencode:sid-2:202'
+              - 'local:opencode:sid-3:303'
+              - 'local:claude-code:sid-4:404'
+        result:
+          inputKeysAfterCall:
+            - 'local:claude-code:sid-4:404'
+            - 'local:opencode:sid-1:101'
+            - 'local:opencode:sid-2:202'
+            - 'local:opencode:sid-3:303'
+          isSameObjectAsInput: false
+          resultKeys:
+            - 'local:claude-code:sid-4:404'
+            - 'local:opencode:sid-1:101'
+            - 'local:opencode:sid-3:303'
+  resolveTotalSubagentCount:
+    terms:
+      # An empty session list.
+      - params:
+          - sessions: []
+        result: 0
+      # Sessions without a subagents key count as zero.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s1
+                pid: 101
+                provider: opencode
+                sessionId: sid-1
+                startedAt: 0
+                status: busy
+              - cwd: /b
+                kind: main
+                name: s2
+                pid: 202
+                provider: claude-code
+                sessionId: sid-2
+                startedAt: 0
+                status: idle
+        result: 0
+      # A single stacked session with one subagent.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s1
+                pid: 101
+                provider: opencode
+                sessionId: sid-1
+                startedAt: 0
+                status: busy
+                subagents:
+                  - agent: explorer
+                    model: glm-4.7
+                    name: explore
+                    sessionId: sub-1
+                    startedAt: 0
+                    status: busy
+        result: 1
+      # A mixed list: two subagents on one session, one session without the
+      # key, one session with an empty subagents array.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s1
+                pid: 101
+                provider: opencode
+                sessionId: sid-1
+                startedAt: 0
+                status: busy
+                subagents:
+                  - agent: explorer
+                    model: glm-4.7
+                    name: explore
+                    sessionId: sub-1
+                    startedAt: 0
+                    status: busy
+                  - agent: reviewer
+                    model: claude-sonnet-4
+                    name: review
+                    sessionId: sub-2
+                    startedAt: 0
+                    status: waiting
+              - cwd: /b
+                kind: main
+                name: s2
+                pid: 202
+                provider: claude-code
+                sessionId: sid-2
+                startedAt: 0
+                status: idle
+              - cwd: /c
+                kind: main
+                name: s3
+                pid: 303
+                provider: opencode
+                sessionId: sid-3
+                startedAt: 0
+                status: idle
+                subagents: []
+        result: 2
+      # Two stacked sessions sum their subagents.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s1
+                pid: 101
+                provider: opencode
+                sessionId: sid-1
+                startedAt: 0
+                status: busy
+                subagents:
+                  - agent: explorer
+                    model: glm-4.7
+                    name: explore
+                    sessionId: sub-1
+                    startedAt: 0
+                    status: busy
+                  - agent: reviewer
+                    model: claude-sonnet-4
+                    name: review
+                    sessionId: sub-2
+                    startedAt: 0
+                    status: waiting
+              - cwd: /b
+                kind: main
+                name: s2
+                pid: 202
+                provider: claude-code
+                sessionId: sid-2
+                startedAt: 0
+                status: busy
+                subagents:
+                  - agent: planner
+                    model: glm-4.7
+                    name: plan
+                    sessionId: sub-3
+                    startedAt: 0
+                    status: busy
+                  - agent: coder
+                    model: glm-4.7
+                    name: code
+                    sessionId: sub-4
+                    startedAt: 0
+                    status: busy
+                  - agent: tester
+                    model: glm-4.7
+                    name: test
+                    sessionId: sub-5
+                    startedAt: 0
+                    status: waiting
+        result: 5
+  resolveUptimeLabel:
+    terms:
+      # An exact zero duration still reads as under a minute.
+      - params:
+          - nowMs: 1000000
+            startedAt: 1000000
+        result: 'up under 1m'
+      # Thirty seconds: below the first minute boundary.
+      - params:
+          - nowMs: 1030000
+            startedAt: 1000000
+        result: 'up under 1m'
+      # One millisecond short of a minute: still under.
+      - params:
+          - nowMs: 1059999
+            startedAt: 1000000
+        result: 'up under 1m'
+      # Five minutes.
+      - params:
+          - nowMs: 1300000
+            startedAt: 1000000
+        result: 'up 5m'
+      # Exactly sixty minutes: the hours branch with a zero minutes part.
+      - params:
+          - nowMs: 4600000
+            startedAt: 1000000
+        result: 'up 1h 0m'
+      # Ninety minutes: hours and minutes together.
+      - params:
+          - nowMs: 6400000
+            startedAt: 1000000
+        result: 'up 1h 30m'
+      # Twenty five hours: the days branch.
+      - params:
+          - nowMs: 91000000
+            startedAt: 1000000
+        result: 'up 1d 1h'
+      # A negative duration (clock skew) is clamped to zero and reads as under
+      # a minute.
+      - params:
+          - nowMs: 500000
+            startedAt: 1000000
+        result: 'up under 1m'

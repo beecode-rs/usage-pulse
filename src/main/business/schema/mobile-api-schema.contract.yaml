@@ -7,7 +7,14 @@
 # sessions null before the first sessions poll completes; usage-warning carries
 # either the percent pair for the two percent reasons or errorMessage for
 # provider-error). Sessions carry a provider (claude-code or opencode); pid is
-# optional because OpenCode sessions expose none. Anything else fails: an
+# optional because OpenCode sessions expose none, and an OpenCode session can
+# stack its active subagents: ownStatus holds the root's own status while the
+# subagents array holds one entry per subagent (agent, model, name, sessionId,
+# startedAt, status, optional updatedAt). The parseWsMessageJson method
+# projects the parsed message through the key-sorted JSON util so its terms
+# compare the nested fields fully; the plain parseWsMessage results collapse
+# to opaque shapes under the runner's top-level key filter. Anything else
+# fails: an
 # unknown type never matches a discriminator literal, a missing required
 # section fails, a wrong primitive for `at` fails, and enum fields (session
 # status, session provider, warning reason) reject values outside the enums.
@@ -369,5 +376,88 @@ methods:
                     status: OK
                     trackerId: tracker-2
                     trackerName: z.ai
+        result:
+          success: false
+  parseWsMessageJson:
+    terms:
+      # A stacked OpenCode session survives the state variant with ownStatus
+      # and every subagent field intact (including the optional updatedAt).
+      - params:
+          - message:
+              sessions:
+                fetchedAt: 1797090000000
+                sessions:
+                  - cwd: /Users/milos/code/tmux-companion
+                    kind: ''
+                    name: Clean TUI clipboard copy plan
+                    ownStatus: idle
+                    provider: opencode
+                    sessionId: ses_parent
+                    startedAt: 1797089000000
+                    status: busy
+                    subagents:
+                      - agent: ts-implementer
+                        model: glm-5.4
+                        name: Implement clean TUI clipboard copy plan
+                        sessionId: ses_child
+                        startedAt: 1797089907126
+                        status: busy
+                        updatedAt: 1797090724807
+                unreachableHosts: []
+              type: state
+              usage:
+                providers: []
+        result:
+          dataJson: '{"sessions":{"fetchedAt":1797090000000,"sessions":[{"cwd":"/Users/milos/code/tmux-companion","kind":"","name":"Clean TUI clipboard copy plan","ownStatus":"idle","provider":"opencode","sessionId":"ses_parent","startedAt":1797089000000,"status":"busy","subagents":[{"agent":"ts-implementer","model":"glm-5.4","name":"Implement clean TUI clipboard copy plan","sessionId":"ses_child","startedAt":1797089907126,"status":"busy","updatedAt":1797090724807}]}],"unreachableHosts":[]},"type":"state","usage":{"providers":[]}}'
+          success: true
+      # The sessions-snapshot variant carries the same stacked session, with
+      # the optional updatedAt absent from the subagent entry.
+      - params:
+          - message:
+              sessions:
+                fetchedAt: 1797090000001
+                sessions:
+                  - cwd: /home/user/project
+                    kind: ''
+                    name: fix-login
+                    ownStatus: busy
+                    provider: opencode
+                    sessionId: session-1
+                    startedAt: 1699999000000
+                    status: waiting
+                    subagents:
+                      - agent: ts-tester
+                        model: glm-5.4
+                        name: test the parser
+                        sessionId: ses_sub
+                        startedAt: 1699999000001
+                        status: waiting
+                unreachableHosts: []
+              type: sessions-snapshot
+        result:
+          dataJson: '{"sessions":{"fetchedAt":1797090000001,"sessions":[{"cwd":"/home/user/project","kind":"","name":"fix-login","ownStatus":"busy","provider":"opencode","sessionId":"session-1","startedAt":1699999000000,"status":"waiting","subagents":[{"agent":"ts-tester","model":"glm-5.4","name":"test the parser","sessionId":"ses_sub","startedAt":1699999000001,"status":"waiting"}]}],"unreachableHosts":[]},"type":"sessions-snapshot"}'
+          success: true
+      # A subagent status outside the session status enum fails the parse.
+      - params:
+          - message:
+              sessions:
+                fetchedAt: 1797090000002
+                sessions:
+                  - cwd: /home/user/project
+                    kind: ''
+                    name: fix-login
+                    provider: opencode
+                    sessionId: session-1
+                    startedAt: 1699999000000
+                    status: busy
+                    subagents:
+                      - agent: ts-tester
+                        model: glm-5.4
+                        name: test the parser
+                        sessionId: ses_sub
+                        startedAt: 1699999000001
+                        status: sleeping
+                unreachableHosts: []
+              type: sessions-snapshot
         result:
           success: false

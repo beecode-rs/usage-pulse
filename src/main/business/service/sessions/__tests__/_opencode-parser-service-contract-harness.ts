@@ -29,17 +29,21 @@ export const sessionsOpenCodeParserServiceContractHarness = {
   },
   parseSessions: (params: {
     active: unknown
+    forms?: unknown[]
     nowMs?: number
+    permissions?: unknown[]
     sessions: unknown
     tuiDirectories?: string[]
   }): ParseSessionsOutcome => {
-    const { active, nowMs, sessions, tuiDirectories } = params
+    const { active, forms, nowMs, permissions, sessions, tuiDirectories } = params
 
     try {
       return {
         sessions: new SessionsOpenCodeParserService().parseSessions({
           active,
+          forms,
           nowMs: nowMs ?? contractNowMs,
+          permissions,
           sessions,
           tuiDirectories,
         }),
