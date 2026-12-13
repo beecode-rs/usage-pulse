@@ -1,0 +1,5 @@
+export enum ClaudeSubagentLifecycle {
+  FINISHED = 'FINISHED',
+  PARKED_ON_BACKGROUND = 'PARKED_ON_BACKGROUND',
+  RUNNING = 'RUNNING',
+}

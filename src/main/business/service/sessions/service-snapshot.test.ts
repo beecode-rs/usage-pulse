@@ -87,4 +87,49 @@ describe('SessionsService local snapshot merge [contract supplement]', () => {
 
     await expect(service.listSessions()).rejects.toThrow("'claude agents --json' printed output that is not valid JSON")
   })
+
+  it('enriches local claude sessions with active subagents and rolls an idle parent up to busy', async () => {
+    const service = new SessionsServiceContractHarness()
+    service.macOsAgentsQueryStdout = claudeAgentsStdout
+    service.claudeSubagentsBySessionId = new Map([
+      [
+        'cc-alpha',
+        {
+          metaEntries: [
+            {
+              agentId: 'a_local_1',
+              firstTimestampMs: 10,
+              lastTimestampMs: 20,
+              metaJson: JSON.stringify({
+                agentType: 'Explore',
+                description: 'Scan files',
+                model: 'claude-sonnet-4-5',
+              }),
+            },
+          ],
+          parentEventLines: [],
+          sessionId: 'cc-alpha',
+        },
+      ],
+    ])
+
+    const snapshot = await service.listSessions()
+    const alpha = snapshot.sessions.find((session) => {
+      return session.sessionId === 'cc-alpha'
+    })
+
+    expect(alpha?.ownStatus).toBe(SessionStatusMapper.IDLE)
+    expect(alpha?.status).toBe(SessionStatusMapper.BUSY)
+    expect(alpha?.subagents).toEqual([
+      {
+        agent: 'Explore',
+        model: 'claude-sonnet-4-5',
+        name: 'Scan files',
+        sessionId: 'a_local_1',
+        startedAt: 10,
+        status: SessionStatusMapper.BUSY,
+        updatedAt: 20,
+      },
+    ])
+  })
 })
