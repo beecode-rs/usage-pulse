@@ -2,6 +2,7 @@ import { singletonPattern } from '@beecode/msh-util'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
+import { SessionsClaudeSubagentParserService } from '#src/main/business/service/sessions/claude-subagent-parser-service'
 import { SessionsOpenCodeParserService } from '#src/main/business/service/sessions/opencode-parser-service'
 import { SessionsParserService } from '#src/main/business/service/sessions/parser-service'
 import { constant } from '#src/main/util/constant'
@@ -38,6 +39,8 @@ export class _SessionsSshService {
   protected readonly _cacheById = new Map<string, SshHostCacheEntry>()
 
   protected readonly _inFlightById = new Map<string, Promise<SshHostFetchResult>>()
+
+  protected readonly _claudeSubagentParserService = new SessionsClaudeSubagentParserService()
 
   protected readonly _openCodeParserService = new SessionsOpenCodeParserService()
 
@@ -225,9 +228,11 @@ export class _SessionsSshService {
         target,
         timeoutMs: constant.sessions.ssh.claudeQueryTimeoutMs,
       })
+      const { agentsStdout, rawBySessionId } = this._claudeSubagentParserService.parseRemoteEnvelope({ stdout })
+      const sessions = new SessionsParserService().parseSessionEntries({ stdout: agentsStdout })
 
       return {
-        sessions: new SessionsParserService().parseSessionEntries({ stdout }),
+        sessions: this._claudeSubagentParserService.enrichSessions({ rawBySessionId, sessions }),
       }
     } catch (error) {
       return {

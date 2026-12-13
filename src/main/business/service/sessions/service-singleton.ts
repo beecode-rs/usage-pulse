@@ -3,6 +3,8 @@ import { singletonPattern, typeUtil } from '@beecode/msh-util'
 import { GhosttyFocusOutcomeMapper } from '#src/main/business/enum/ghostty-focus-outcome-mapper-enum'
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
 import { SessionsClaudeQueryService } from '#src/main/business/service/sessions/claude-query-service'
+import { SessionsClaudeSubagentParserService } from '#src/main/business/service/sessions/claude-subagent-parser-service'
+import { SessionsClaudeSubagentQueryService } from '#src/main/business/service/sessions/claude-subagent-query-service'
 import { SessionsFocusGhosttyCompatService } from '#src/main/business/service/sessions/focus/ghostty-compat-service'
 import {
   type SessionsFocusGhosttyPeer,
@@ -36,6 +38,8 @@ export class _SessionsService {
   protected _isFocusSupportedCache: Promise<boolean> | undefined
   protected readonly _isWaylandSessionOverride: boolean | undefined
   protected readonly _claudeQueryService = new SessionsClaudeQueryService()
+  protected readonly _claudeSubagentParserService = new SessionsClaudeSubagentParserService()
+  protected readonly _claudeSubagentQueryService = new SessionsClaudeSubagentQueryService()
   protected readonly _ghosttyCompatService = new SessionsFocusGhosttyCompatService()
   protected readonly _ghosttyService = new SessionsFocusGhosttyService()
   protected readonly _linuxService = new SessionsFocusLinuxService()
@@ -633,7 +637,8 @@ export class _SessionsService {
 
   protected async _fetchSnapshot(): Promise<SessionSnapshot> {
     const [stdout, openCodeSessions] = await Promise.all([this._runAgentsQuery(), this._fetchOpenCodeSessions()])
-    const claudeSessions = new SessionsParserService().parseSessionEntries({ stdout })
+    const parsedClaudeSessions = new SessionsParserService().parseSessionEntries({ stdout })
+    const claudeSessions = await this._enrichClaudeSubagents({ sessions: parsedClaudeSessions })
 
     return {
       fetchedAt: Date.now(),
@@ -641,6 +646,18 @@ export class _SessionsService {
         sessions: [...claudeSessions, ...openCodeSessions],
       }),
       unreachableHosts: [],
+    }
+  }
+
+  protected async _enrichClaudeSubagents(params: { sessions: SessionInfo[] }): Promise<SessionInfo[]> {
+    const { sessions } = params
+
+    try {
+      const rawBySessionId = await this._claudeSubagentQueryService.fetchSubagentsBySessionId({ sessions })
+
+      return this._claudeSubagentParserService.enrichSessions({ rawBySessionId, sessions })
+    } catch {
+      return sessions
     }
   }
 

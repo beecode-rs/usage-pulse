@@ -27,6 +27,18 @@ case "$remoteCommand" in
       printf '%s\\n' 'fake ssh: claude agents exec failed' >&2
       exit 1
     fi
+    if [ -n "$USAGE_PULSE_SSH_CLAUDE_SUBAGENTS" ]; then
+      printf '%s\\n' '[{"cwd":"/remote","kind":"interactive","name":"Long-lived sleeping subagents","pid":7,"sessionId":"cc-remote","startedAt":1797166998848,"status":"busy"}]'
+      printf '\\n${constant.sessions.ssh.claudeSubagentsEnvelopeMarker}\\n'
+      printf '${constant.sessions.ssh.claudeSubagentsSessionMarker}\\tcc-remote\\n'
+      printf '${constant.sessions.ssh.claudeSubagentsMetaMarker}\\taaf0c73450e0b2a16\\t2026-12-13T13:05:18.067Z\\t2026-12-13T13:05:31.246Z\\tGLM-5.3\\n'
+      printf '%s\\n' '{"agentType":"claude","description":"Sleep for one hour","finished":true,"model":"GLM-5.3[1m]","toolUseId":"call_1"}'
+      printf '${constant.sessions.ssh.claudeSubagentsEventsMarker}\\n'
+      printf '%s\\n' '{"type":"assistant","timestamp":"2026-12-13T13:05:18.064Z","message":{"content":[{"type":"tool_use","id":"call_1","name":"Agent","input":{"description":"Sleep for one hour","subagent_type":"claude"}}]}}'
+      printf '%s\\n' '{"type":"user","timestamp":"2026-12-13T13:05:18.070Z","message":{"content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"aaf0c73450e0b2a16"}}'
+      printf '%s\\n' '{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-13T13:05:31.254Z","content":"<task-notification>\\n<task-id>aaf0c73450e0b2a16</task-id>\\n<status>completed</status>\\n<summary>Agent \\"Sleep for one hour\\" is waiting on its own background work</summary>\\n</task-notification>"}'
+      exit 0
+    fi
     printf '%s\\n' '[{"cwd":"/remote","kind":"main","name":"claude-remote","pid":7,"sessionId":"cc-remote","startedAt":1,"status":"idle"}]'
     exit 0
     ;;
@@ -69,12 +81,14 @@ const installSshShims = async () => {
   const binDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-bin-'))
   const originalPath = process.env.PATH
   const originalClaudeFailure = process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
+  const originalClaudeSubagents = process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
   const originalOpencodeFailure = process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
   await writeFile(join(binDir, 'ssh'), fakeSshScript, 'utf8')
   await chmod(join(binDir, 'ssh'), 0o755)
   process.env.PATH = `${binDir}${delimiter}${originalPath}`
   delete process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
+  delete process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
   delete process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
   return {
@@ -83,6 +97,12 @@ const installSshShims = async () => {
         delete process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
       } else {
         process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE = originalClaudeFailure
+      }
+
+      if (originalClaudeSubagents === undefined) {
+        delete process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
+      } else {
+        process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = originalClaudeSubagents
       }
 
       if (originalOpencodeFailure === undefined) {
@@ -96,6 +116,9 @@ const installSshShims = async () => {
     },
     setClaudeFailure: () => {
       process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE = 'true'
+    },
+    setClaudeSubagents: () => {
+      process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = 'true'
     },
     setOpencodeFailure: () => {
       process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE = 'true'
@@ -125,6 +148,11 @@ const listMergedSessions = async (): Promise<{
 describe('sessions ssh remote command', () => {
   it('requests the first hundred sessions from the remote daemon', () => {
     expect(constant.sessions.ssh.remoteOpenCodeSessionsCommand).toContain('opencode api GET "/api/session?limit=100"')
+  })
+
+  it('collects remote claude agents and appends the subagents envelope marker', () => {
+    expect(constant.sessions.ssh.remoteAgentsCommand).toContain('claude agents --json')
+    expect(constant.sessions.ssh.remoteAgentsCommand).toContain(constant.sessions.ssh.claudeSubagentsEnvelopeMarker)
   })
 })
 
@@ -197,6 +225,36 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         expect(merged.errorMessage).toBe(`${claudeFailureMessage}; ${openCodeFailureMessage}`)
         expect(merged.unreachableHostCount).toBe(1)
         expect(merged.sessions).toEqual([])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('attaches remote claude subagents from the ssh envelope while preserving host tagging', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setClaudeSubagents()
+
+        const merged = await listMergedSessions()
+        const claudeSession = merged.sessions.find((session) => {
+          return session.provider === SessionProviderMapper.CLAUDE_CODE
+        })
+
+        expect(merged.errorMessage).toBeUndefined()
+        expect(claudeSession?.hostId).toBe('host-1')
+        expect(claudeSession?.hostLabel).toBe('ssh://box')
+        expect(claudeSession?.subagents).toEqual([
+          {
+            agent: 'claude',
+            model: 'GLM-5.3[1m]',
+            name: 'Sleep for one hour',
+            sessionId: 'aaf0c73450e0b2a16',
+            startedAt: Date.parse('2026-12-13T13:05:18.064Z'),
+            status: 'busy',
+            updatedAt: Date.parse('2026-12-13T13:05:31.254Z'),
+          },
+        ])
       } finally {
         await shim.restoreEnvironment()
       }

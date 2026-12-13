@@ -1,0 +1,208 @@
+# Contract for SessionsClaudeSubagentParserService, covering remote SSH envelope
+# parsing, active subagent lifecycle resolution (running async/foreground,
+# parked on own background work, resumed, finished/failed/killed, nested
+# meta-only subagents, stale previous-process filtering) and parent session
+# enrichment with effective status roll-up. The harness projects structured
+# results as key-sorted JSON strings so every nested field is asserted.
+subject: sessionsClaudeSubagentParserServiceContractHarness
+module: ./__tests__/_claude-subagent-parser-service-contract-harness.js
+subjectType: function
+methods:
+  parseRemoteEnvelope:
+    terms:
+      # Plain claude agents --json output with no envelope marker passes through
+      # intact with an empty subagents map (backward compatible with legacy output).
+      - params:
+          - stdout: '[{"cwd":"/repo","kind":"interactive","name":"main","pid":7,"sessionId":"s1","startedAt":1,"status":"idle"}]'
+        result:
+          agentsStdout: '[{"cwd":"/repo","kind":"interactive","name":"main","pid":7,"sessionId":"s1","startedAt":1,"status":"idle"}]'
+          rawBySessionIdJson: '{}'
+      # Full remote envelope with one session, one meta entry (timestamps + model)
+      # and one parent event line splits cleanly into agentsStdout and rawBySessionId.
+      - params:
+          - stdout: |-
+              [{"sessionId":"sess-1"}]
+              __USAGE_PULSE_CLAUDE_SUBAGENTS__
+              __USAGE_PULSE_CLAUDE_SESSION__	sess-1
+              __USAGE_PULSE_CLAUDE_META__	a123	2026-12-13T13:05:18.067Z	2026-12-13T13:05:31.246Z	GLM-5.3
+              {"agentType":"claude","description":"Sleep for one hour","finished":true}
+              __USAGE_PULSE_CLAUDE_EVENTS__
+              {"type":"queue-operation","operation":"enqueue","content":"<task-notification><task-id>a123</task-id></task-notification>"}
+        result:
+          agentsStdout: |
+            [{"sessionId":"sess-1"}]
+          rawBySessionIdJson: '{"sess-1":{"metaEntries":[{"agentId":"a123","fallbackModel":"GLM-5.3","firstTimestampMs":1797167118067,"lastTimestampMs":1797167131246,"metaJson":"{\"agentType\":\"claude\",\"description\":\"Sleep for one hour\",\"finished\":true}"}],"parentEventLines":["{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"<task-notification><task-id>a123</task-id></task-notification>\"}"],"sessionId":"sess-1"}}'
+      # Envelope marker with empty subagents body returns an empty map.
+      - params:
+          - stdout: |-
+              []
+              __USAGE_PULSE_CLAUDE_SUBAGENTS__
+        result:
+          agentsStdout: |
+            []
+          rawBySessionIdJson: '{}'
+  parseActiveSubagents:
+    terms:
+      # Zero: empty metaEntries and parentEventLines produce no active subagents.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: busy
+            raw:
+              metaEntries: []
+              parentEventLines: []
+              sessionId: sess-empty
+        result:
+          subagentsJson: '[]'
+      # One: actively running async subagent (launched after parentStartedAt, no
+      # task-notification yet) resolves as busy with model and agent metadata.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: idle
+            raw:
+              metaEntries:
+                - agentId: aaf0c73450e0b2a16
+                  fallbackModel: GLM-5.3
+                  firstTimestampMs: 1797167118067
+                  lastTimestampMs: 1797167125000
+                  metaJson: '{"agentType":"Explore","description":"Audit auth flows","pickedEffortModel":"claude-opus-5-5","toolUseId":"toolu_1"}'
+              parentEventLines:
+                - '{"type":"assistant","timestamp":"2026-12-13T13:05:18.064Z","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Agent","input":{"description":"Audit auth flows","subagent_type":"Explore"}}]}}'
+                - '{"type":"user","timestamp":"2026-12-13T13:05:18.070Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"aaf0c73450e0b2a16","description":"Audit auth flows","resolvedModel":"claude-opus-5-5"}}'
+              sessionId: sess-async
+        result:
+          subagentsJson: '[{"agent":"Explore","model":"claude-opus-5-5","name":"Audit auth flows","sessionId":"aaf0c73450e0b2a16","startedAt":1797167118064,"status":"busy","updatedAt":1797167125000}]'
+      # Many: two subagents parked waiting on their own background work stay active
+      # while the parent session is busy, sorted by startedAt ascending.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: busy
+            raw:
+              metaEntries:
+                - agentId: a852c0f7e27348da3
+                  fallbackModel: GLM-5.3
+                  firstTimestampMs: 1797167119869
+                  lastTimestampMs: 1797167132118
+                  metaJson: '{"agentType":"claude","description":"Sleep for one hour","finished":true,"model":"GLM-5.3[1m]","toolUseId":"call_2"}'
+                - agentId: aaf0c73450e0b2a16
+                  fallbackModel: GLM-5.3
+                  firstTimestampMs: 1797167118067
+                  lastTimestampMs: 1797167131246
+                  metaJson: '{"agentType":"claude","description":"Sleep for one hour","finished":true,"model":"GLM-5.3[1m]","toolUseId":"call_1"}'
+              parentEventLines:
+                - '{"type":"assistant","timestamp":"2026-12-13T13:05:18.064Z","message":{"content":[{"type":"tool_use","id":"call_1","name":"Agent","input":{"description":"Sleep for one hour","subagent_type":"claude"}}]}}'
+                - '{"type":"user","timestamp":"2026-12-13T13:05:18.070Z","message":{"content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"aaf0c73450e0b2a16","description":"Sleep for one hour","resolvedModel":"GLM-5.3[1m]"}}'
+                - '{"type":"assistant","timestamp":"2026-12-13T13:05:19.867Z","message":{"content":[{"type":"tool_use","id":"call_2","name":"Agent","input":{"description":"Sleep for one hour","subagent_type":"claude"}}]}}'
+                - '{"type":"user","timestamp":"2026-12-13T13:05:19.872Z","message":{"content":[{"type":"tool_result","tool_use_id":"call_2","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a852c0f7e27348da3","description":"Sleep for one hour","resolvedModel":"GLM-5.3[1m]"}}'
+                - '{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-13T13:05:31.254Z","content":"<task-notification>\n<task-id>aaf0c73450e0b2a16</task-id>\n<tool-use-id>call_1</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Sleep for one hour\" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running.</note>\n</task-notification>"}'
+                - '{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-13T13:05:32.120Z","content":"<task-notification>\n<task-id>a852c0f7e27348da3</task-id>\n<tool-use-id>call_2</tool-use-id>\n<status>completed</status>\n<summary>Agent \"Sleep for one hour\" is waiting on its own background work</summary>\n<note>This agent stopped with background work of its own still running.</note>\n</task-notification>"}'
+              sessionId: sess-parked
+        result:
+          subagentsJson: '[{"agent":"claude","model":"GLM-5.3[1m]","name":"Sleep for one hour","sessionId":"aaf0c73450e0b2a16","startedAt":1797167118064,"status":"busy","updatedAt":1797167131254},{"agent":"claude","model":"GLM-5.3[1m]","name":"Sleep for one hour","sessionId":"a852c0f7e27348da3","startedAt":1797167119867,"status":"busy","updatedAt":1797167132120}]'
+      # Parked subagents drop once the parent session itself becomes idle.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: idle
+            raw:
+              metaEntries:
+                - agentId: aaf0c73450e0b2a16
+                  firstTimestampMs: 1797167118067
+                  lastTimestampMs: 1797167131246
+                  metaJson: '{"agentType":"claude","description":"Sleep for one hour","finished":true,"model":"GLM-5.3[1m]","toolUseId":"call_1"}'
+              parentEventLines:
+                - '{"type":"assistant","timestamp":"2026-12-13T13:05:18.064Z","message":{"content":[{"type":"tool_use","id":"call_1","name":"Agent","input":{"description":"Sleep for one hour","subagent_type":"claude"}}]}}'
+                - '{"type":"user","timestamp":"2026-12-13T13:05:18.070Z","message":{"content":[{"type":"tool_result","tool_use_id":"call_1","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"aaf0c73450e0b2a16"}}'
+                - '{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-13T13:05:31.254Z","content":"<task-notification>\n<task-id>aaf0c73450e0b2a16</task-id>\n<status>completed</status>\n<summary>Agent \"Sleep for one hour\" is waiting on its own background work</summary>\n</task-notification>"}'
+              sessionId: sess-parked-idle
+        result:
+          subagentsJson: '[]'
+      # Truly completed subagent drops even while the parent session is busy.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: busy
+            raw:
+              metaEntries:
+                - agentId: ab10e2bb43acf4d84
+                  firstTimestampMs: 1797167118067
+                  lastTimestampMs: 1797167131246
+                  metaJson: '{"agentType":"Explore","description":"Audit markup","finished":true,"toolUseId":"toolu_1"}'
+              parentEventLines:
+                - '{"type":"assistant","timestamp":"2026-12-13T13:05:18.064Z","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Agent","input":{"description":"Audit markup","subagent_type":"Explore"}}]}}'
+                - '{"type":"user","timestamp":"2026-12-13T13:05:18.070Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"ab10e2bb43acf4d84"}}'
+                - '{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-13T13:05:31.254Z","content":"<task-notification>\n<task-id>ab10e2bb43acf4d84</task-id>\n<status>completed</status>\n<summary>Agent \"Audit markup\" finished</summary>\n</task-notification>"}'
+              sessionId: sess-done
+        result:
+          subagentsJson: '[]'
+      # Oops: malformed metaJson and invalid JSON event lines are ignored safely
+      # without throwing.
+      - params:
+          - parentStartedAt: 1797166998848
+            parentStatus: busy
+            raw:
+              metaEntries:
+                - agentId: bad-meta
+                  metaJson: '{not valid json'
+              parentEventLines:
+                - 'not json at all'
+              sessionId: sess-bad
+        result:
+          subagentsJson: '[]'
+  enrichSession:
+    terms:
+      # When raw is undefined or has no active subagents, session returns unchanged
+      # with no ownStatus or subagents keys.
+      - params:
+          - raw: !undefined
+            session:
+              cwd: /repo
+              kind: interactive
+              name: Main
+              pid: 10
+              provider: claude-code
+              sessionId: sess-1
+              startedAt: 1797166998848
+              status: idle
+        result:
+          sessionJson: '{"cwd":"/repo","kind":"interactive","name":"Main","pid":10,"provider":"claude-code","sessionId":"sess-1","startedAt":1797166998848,"status":"idle"}'
+      # Active running subagent rolls an idle parent session up to busy while
+      # preserving ownStatus idle.
+      - params:
+          - raw:
+              metaEntries:
+                - agentId: a999
+                  firstTimestampMs: 1797167118067
+                  lastTimestampMs: 1797167125000
+                  metaJson: '{"agentType":"code-explorer","description":"Inspect auth","model":"claude-sonnet-4-5"}'
+              parentEventLines: []
+              sessionId: sess-1
+            session:
+              cwd: /repo
+              kind: interactive
+              name: Main
+              pid: 10
+              provider: claude-code
+              sessionId: sess-1
+              startedAt: 1797166998848
+              status: idle
+        result:
+          sessionJson: '{"cwd":"/repo","kind":"interactive","name":"Main","ownStatus":"idle","pid":10,"provider":"claude-code","sessionId":"sess-1","startedAt":1797166998848,"status":"busy","subagents":[{"agent":"code-explorer","model":"claude-sonnet-4-5","name":"Inspect auth","sessionId":"a999","startedAt":1797167118067,"status":"busy","updatedAt":1797167125000}]}'
+      # Waiting parent session keeps waiting effective status while attaching busy
+      # subagents and preserving ownStatus waiting.
+      - params:
+          - raw:
+              metaEntries:
+                - agentId: a999
+                  firstTimestampMs: 1797167118067
+                  metaJson: '{"agentType":"claude","description":"Run tests","model":"claude-sonnet-4-5"}'
+              parentEventLines: []
+              sessionId: sess-1
+            session:
+              cwd: /repo
+              kind: interactive
+              name: Main
+              pid: 10
+              provider: claude-code
+              sessionId: sess-1
+              startedAt: 1797166998848
+              status: waiting
+        result:
+          sessionJson: '{"cwd":"/repo","kind":"interactive","name":"Main","ownStatus":"waiting","pid":10,"provider":"claude-code","sessionId":"sess-1","startedAt":1797166998848,"status":"waiting","subagents":[{"agent":"claude","model":"claude-sonnet-4-5","name":"Run tests","sessionId":"a999","startedAt":1797167118067,"status":"busy","updatedAt":1797167118067}]}'

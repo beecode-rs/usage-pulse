@@ -1,4 +1,5 @@
 import { GhosttyFocusOutcomeMapper } from '#src/main/business/enum/ghostty-focus-outcome-mapper-enum'
+import { type ClaudeSessionSubagentsRaw } from '#src/main/business/service/sessions/claude-subagent-parser-service'
 import { type SessionsFocusGhosttyPeer } from '#src/main/business/service/sessions/focus/ghostty-service'
 import { type SessionsTmuxClientOwner, _SessionsService } from '#src/main/business/service/sessions/service-singleton'
 import { type OS } from '#src/shared/business/enum/os-enum'
@@ -6,6 +7,7 @@ import { type SessionInfo } from '#src/shared/business/model/session-model'
 import { type SshHostConfig } from '#src/shared/business/model/settings-model'
 
 export class SessionsServiceContractHarness extends _SessionsService {
+  claudeSubagentsBySessionId: Map<string, ClaudeSessionSubagentsRaw> | undefined
   isLinuxFocusToolInstalled: boolean | undefined
   isMacOsGhosttyPeersStubbed = true
   isMacOsGhosttySessionTtyStubbed = true
@@ -144,6 +146,21 @@ export class SessionsServiceContractHarness extends _SessionsService {
     }
 
     return Promise.resolve(this.openCodeSessions)
+  }
+
+  protected override _enrichClaudeSubagents(params: { sessions: SessionInfo[] }): Promise<SessionInfo[]> {
+    const { sessions } = params
+
+    if (this.claudeSubagentsBySessionId === undefined) {
+      return Promise.resolve(sessions)
+    }
+
+    return Promise.resolve(
+      this._claudeSubagentParserService.enrichSessions({
+        rawBySessionId: this.claudeSubagentsBySessionId,
+        sessions,
+      }),
+    )
   }
 
   protected override _isGhosttyTtySupported(): Promise<boolean> {
