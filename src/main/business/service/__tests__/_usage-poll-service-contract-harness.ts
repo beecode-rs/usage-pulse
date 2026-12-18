@@ -101,9 +101,33 @@ class TokenRefreshProbeService extends _UsagePollService {
 }
 
 class TriggerProbeUsagePollService extends ProbeUsagePollService {
+  readonly emittedIsTriggering: boolean[] = []
+  readonly emittedTriggerErrorMessages: (string | undefined)[] = []
   readonly triggerCommands: string[] = []
   triggerExitCode = 0
   triggerIsTimedOut = false
+  triggerOutput = ''
+  observationSubscription: { unsubscribe: () => void } | undefined
+
+  startObserving(): void {
+    this.observationSubscription = appEventBusSingleton().subscribe({
+      listener: (snapshot) => {
+        const provider = snapshot.providers[0]
+
+        if (provider === undefined) {
+          return
+        }
+
+        this.emittedIsTriggering.push(provider.isTriggering ?? false)
+        this.emittedTriggerErrorMessages.push(provider.triggerErrorMessage)
+      },
+      type: AppEventType.USAGE_SNAPSHOT,
+    })
+  }
+
+  stopObserving(): void {
+    this.observationSubscription?.unsubscribe()
+  }
 
   protected override _runTriggerCommand(params: { command: string }): Promise<TrackerTriggerResult> {
     const { command } = params
@@ -113,7 +137,7 @@ class TriggerProbeUsagePollService extends ProbeUsagePollService {
       durationMs: 0,
       exitCode: this.triggerExitCode,
       isTimedOut: this.triggerIsTimedOut,
-      output: '',
+      output: this.triggerOutput,
     })
   }
 }
@@ -190,6 +214,26 @@ const runPollScenario = async (params: {
 
 const flushAsyncWork = async (): Promise<void> => {
   await vi.advanceTimersByTimeAsync(0)
+}
+
+const runTriggerScenario = async <RESULT>(params: {
+  run: (params: { service: TriggerProbeUsagePollService }) => Promise<RESULT>
+}): Promise<RESULT> => {
+  const { run } = params
+  const settings = resolveScenarioSettings({ intervalMs: 1000 })
+  const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+  const service = new TriggerProbeUsagePollService()
+  service.startObserving()
+
+  try {
+    await service.start()
+
+    return await run({ service })
+  } finally {
+    service.stopObserving()
+    service.stop()
+    fetchSpy.mockRestore()
+  }
 }
 
 const advanceScenarioMs = async (params: { ms: number }): Promise<void> => {
@@ -469,52 +513,64 @@ export const usagePollServiceContractHarness = {
     })
   },
 
-  async triggerTrackerOutcome(params: { exitCode: number; isTimedOut: boolean; trackerId: string }): Promise<{
+  async triggerTrackerOutcome(params: {
+    exitCode: number
+    isTimedOut: boolean
+    output: string
+    trackerId: string
+  }): Promise<{
     commandsRun: string[]
     emittedIsTriggering: boolean[]
+    emittedTriggerErrorMessages: (string | undefined)[]
     isFirstResultReturned: boolean
     isSecondResultReturned: boolean
     pollCount: number
   }> {
-    const { exitCode, isTimedOut, trackerId } = params
-    const settings = resolveScenarioSettings({ intervalMs: 1000 })
-    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
-    const service = new TriggerProbeUsagePollService()
-    service.triggerExitCode = exitCode
-    service.triggerIsTimedOut = isTimedOut
-    const emittedIsTriggering: boolean[] = []
-    const subscription = appEventBusSingleton().subscribe({
-      listener: (snapshot) => {
-        const provider = snapshot.providers[0]
+    const { exitCode, isTimedOut, output, trackerId } = params
 
-        if (provider === undefined) {
-          return
+    return await runTriggerScenario({
+      run: async ({ service }) => {
+        service.triggerExitCode = exitCode
+        service.triggerIsTimedOut = isTimedOut
+        service.triggerOutput = output
+        const [firstTriggerResult, secondTriggerResult] = await Promise.all([
+          service.triggerTracker({ trackerId }),
+          service.triggerTracker({ trackerId }),
+        ])
+
+        return {
+          commandsRun: service.triggerCommands,
+          emittedIsTriggering: service.emittedIsTriggering,
+          emittedTriggerErrorMessages: service.emittedTriggerErrorMessages,
+          isFirstResultReturned: firstTriggerResult !== undefined,
+          isSecondResultReturned: secondTriggerResult !== undefined,
+          pollCount: service.readPollCount(),
         }
-
-        emittedIsTriggering.push(provider.isTriggering ?? false)
       },
-      type: AppEventType.USAGE_SNAPSHOT,
     })
+  },
 
-    try {
-      await service.start()
-      const [firstTriggerResult, secondTriggerResult] = await Promise.all([
-        service.triggerTracker({ trackerId }),
-        service.triggerTracker({ trackerId }),
-      ])
+  async triggerTrackerOutcomeAfterRetry(params: { trackerId: string }): Promise<{
+    emittedTriggerErrorMessages: (string | undefined)[]
+    finalTriggerErrorMessage: string | undefined
+  }> {
+    const { trackerId } = params
 
-      return {
-        commandsRun: service.triggerCommands,
-        emittedIsTriggering,
-        isFirstResultReturned: firstTriggerResult !== undefined,
-        isSecondResultReturned: secondTriggerResult !== undefined,
-        pollCount: service.readPollCount(),
-      }
-    } finally {
-      subscription.unsubscribe()
-      service.stop()
-      fetchSpy.mockRestore()
-    }
+    return await runTriggerScenario({
+      run: async ({ service }) => {
+        service.triggerExitCode = 127
+        service.triggerOutput = 'boom'
+        await service.triggerTracker({ trackerId })
+        service.triggerExitCode = 0
+        service.triggerOutput = ''
+        await service.triggerTracker({ trackerId })
+
+        return {
+          emittedTriggerErrorMessages: service.emittedTriggerErrorMessages,
+          finalTriggerErrorMessage: service.getSnapshot().providers[0]?.triggerErrorMessage,
+        }
+      },
+    })
   },
 
   async windowVisibilityMatrixPollCounts(params: { intervalMs: number }): Promise<number[]> {

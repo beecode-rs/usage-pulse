@@ -23,6 +23,7 @@ export type ProviderSnapshot = {
   status: UsageActivityStatus
   trackerId: string
   trackerName: string
+  triggerErrorMessage?: string
   usage?: UsageWindow[]
 }
 

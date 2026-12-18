@@ -19,6 +19,7 @@ import { SessionStatusMapper } from '#src/shared/business/enum/session-status-ma
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
 import { SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type UsageSnapshot } from '#src/shared/business/model/usage-model'
 
 const TEST_TOKEN = 'test-token'
@@ -35,6 +36,27 @@ const zaiTrackerFixture: TrackerConfig = {
   workHoursEndMs: 64_800_000,
   workHoursRefreshIntervalMs: 60_000,
   workHoursStartMs: 36_000_000,
+}
+
+const triggerStateUsageSnapshotFixture: UsageSnapshot = {
+  providers: [
+    {
+      isTriggering: true,
+      providerId: ProviderIdMapper.CLAUDE,
+      status: UsageActivityStatus.OK,
+      trackerId: 'tracker-claude',
+      trackerName: 'Claude',
+      usage: [{ label: '5h window', usedPercent: 50 }],
+    },
+    {
+      providerId: ProviderIdMapper.ZAI,
+      status: UsageActivityStatus.OK,
+      trackerId: 'tracker-zai',
+      trackerName: 'z.ai',
+      triggerErrorMessage: 'Trigger prompt failed (exit 127): command not found: claude',
+      usage: [{ label: '5h window', usedPercent: 50 }],
+    },
+  ],
 }
 
 const sessionWaitingFixture: SessionInfo = {
@@ -383,6 +405,65 @@ export const mobileServerServiceContractHarness = {
         }
       },
       trackers: [zaiTrackerFixture],
+    })
+  },
+
+  async trackerTriggerResponse(params: {
+    body: unknown
+    tokenVia: string
+  }): Promise<{ body: unknown; status: number; triggeredTrackerIds: string[] }> {
+    const { body, tokenVia } = params
+
+    return await withStartedService({
+      run: async ({ service }) => {
+        const triggeredTrackerIds: string[] = []
+        const triggerTrackerSpy = vi
+          .spyOn(usagePollServiceSingleton(), 'triggerTracker')
+          .mockImplementation((callParams: { trackerId: string }) => {
+            triggeredTrackerIds.push(callParams.trackerId)
+
+            return new Promise<TrackerTriggerResult | undefined>(() => {
+              return undefined
+            })
+          })
+
+        try {
+          const response = await fetchApiResponse({
+            body,
+            method: 'POST',
+            path: '/api/tracker/trigger',
+            port: service.getPort() ?? 0,
+            tokenVia,
+          })
+
+          return { body: response.body, status: response.status, triggeredTrackerIds }
+        } finally {
+          triggerTrackerSpy.mockRestore()
+        }
+      },
+      trackers: [zaiTrackerFixture],
+    })
+  },
+
+  async triggerStateSnapshotMessage(params: { token: string }): Promise<unknown> {
+    const { token } = params
+
+    return await withStartedService({
+      run: async ({ service }) => {
+        const messages = await collectWsMessages({
+          count: 2,
+          onOpen: () => {
+            appEventBusSingleton().emit({
+              payload: triggerStateUsageSnapshotFixture,
+              type: AppEventType.USAGE_SNAPSHOT,
+            })
+          },
+          port: service.getPort() ?? 0,
+          token,
+        })
+
+        return messages[1]
+      },
     })
   },
 

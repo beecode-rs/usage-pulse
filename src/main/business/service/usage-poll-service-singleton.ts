@@ -30,6 +30,7 @@ export class _UsagePollService {
   protected _settings: SettingsModel | undefined
   protected _snapshotByTrackerId = new Map<string, ProviderSnapshot>()
   protected _timerByTrackerId = new Map<string, NodeJS.Timeout>()
+  protected _triggerErrorMessageByTrackerId = new Map<string, string>()
   protected _triggeringTrackerIds = new Set<string>()
   protected readonly _claudeSystemAccessTokenService = new ClaudeSystemAccessTokenService()
   protected readonly _providers: Record<ProviderIdMapper, UsageProvider> = {
@@ -49,6 +50,7 @@ export class _UsagePollService {
 
   protected readonly _snapshotRepo = new UsageSnapshotRepo()
   protected readonly _trackerRefreshIntervalService = new TrackerRefreshIntervalService()
+  protected readonly _trackerTriggerService = new TrackerTriggerService()
   protected readonly _triggerCommandService = new TriggerCommandService()
 
   async start(): Promise<void> {
@@ -177,11 +179,17 @@ export class _UsagePollService {
 
   protected async _runTrackerTrigger(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
     const { tracker } = params
+    this._triggerErrorMessageByTrackerId.delete(tracker.id)
     this._triggeringTrackerIds.add(tracker.id)
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
 
     try {
-      return await this._runTriggerCommand({ command: new TrackerTriggerService().resolveCommand({ tracker }) })
+      const triggerResult = await this._runTriggerCommand({
+        command: this._trackerTriggerService.resolveCommand({ tracker }),
+      })
+      this._storeTriggerErrorMessage({ tracker, triggerResult })
+
+      return triggerResult
     } finally {
       this._triggeringTrackerIds.delete(tracker.id)
       appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
@@ -192,6 +200,17 @@ export class _UsagePollService {
     const { command } = params
 
     return this._triggerCommandService.run({ command, timeoutMs: constant.trackerTrigger.timeoutMs })
+  }
+
+  protected _storeTriggerErrorMessage(params: { tracker: TrackerConfig; triggerResult: TrackerTriggerResult }): void {
+    const { tracker, triggerResult } = params
+    const triggerErrorMessage = this._trackerTriggerService.resolveErrorMessage({ triggerResult })
+
+    if (triggerErrorMessage === '') {
+      return
+    }
+
+    this._triggerErrorMessageByTrackerId.set(tracker.id, triggerErrorMessage)
   }
 
   protected async _pollTrackerOnce(params: { tracker: TrackerConfig }): Promise<void> {
@@ -339,6 +358,7 @@ export class _UsagePollService {
         isTriggering: this._triggeringTrackerIds.has(tracker.id),
         nextRefreshAt,
         refreshIntervalMs,
+        triggerErrorMessage: this._triggerErrorMessageByTrackerId.get(tracker.id),
       }
     }
 
@@ -352,6 +372,7 @@ export class _UsagePollService {
       status: UsageActivityStatus.PENDING,
       trackerId: tracker.id,
       trackerName: tracker.name,
+      triggerErrorMessage: this._triggerErrorMessageByTrackerId.get(tracker.id),
     }
   }
 

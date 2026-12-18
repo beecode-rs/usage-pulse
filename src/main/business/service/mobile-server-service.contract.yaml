@@ -169,6 +169,74 @@ methods:
             error: invalid body
           savedPausedFlags: []
           status: 400
+  trackerTriggerResponse:
+    terms:
+      # A valid trigger command is forwarded to the poll service by trackerId and
+      # answered at once with the current state. The route does not wait for the
+      # prompt to finish: the stubbed command never resolves, so an awaited run
+      # would hang the request. Progress and the outcome reach the phone through
+      # the usage snapshots instead.
+      - params:
+          - body:
+              trackerId: tracker-main
+            tokenVia: bearer
+        result:
+          body:
+            sessions: null
+            usage:
+              providers: []
+          status: 200
+          triggeredTrackerIds:
+            - tracker-main
+      # A body the schema rejects (empty trackerId) is a 400 invalid body and
+      # the command never reaches the poll service.
+      - params:
+          - body:
+              trackerId: ''
+            tokenVia: bearer
+        result:
+          body:
+            error: invalid body
+          status: 400
+          triggeredTrackerIds: []
+      # A trigger without a token is rejected before routing.
+      - params:
+          - body:
+              trackerId: tracker-main
+            tokenVia: none
+        result:
+          body:
+            error: unauthorized
+          status: 401
+          triggeredTrackerIds: []
+  triggerStateSnapshotMessage:
+    terms:
+      # The trigger state reaches the socket untouched: a tracker running its
+      # trigger prompt keeps isTriggering, and a tracker whose last run failed
+      # keeps the failure sentence, so a phone that only watches snapshots sees
+      # both the progress and the outcome.
+      - params:
+          - token: test-token
+        result:
+          type: usage-snapshot
+          usage:
+            providers:
+              - isTriggering: true
+                providerId: claude
+                status: OK
+                trackerId: tracker-claude
+                trackerName: Claude
+                usage:
+                  - label: 5h window
+                    usedPercent: 50
+              - providerId: zai
+                status: OK
+                trackerId: tracker-zai
+                trackerName: z.ai
+                triggerErrorMessage: 'Trigger prompt failed (exit 127): command not found: claude'
+                usage:
+                  - label: 5h window
+                    usedPercent: 50
   unknownRouteResponse:
     terms:
       # An authenticated request to an unknown route is a 404.

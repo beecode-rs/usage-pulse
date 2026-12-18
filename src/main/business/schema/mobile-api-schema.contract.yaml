@@ -156,6 +156,52 @@ methods:
                   trackerId: tracker-2
                   trackerName: z.ai
           success: true
+      # --- usage-snapshot variant with the trigger state a tracker carries while
+      # its trigger prompt runs ---
+      - params:
+          - message:
+              type: usage-snapshot
+              usage:
+                providers:
+                  - isTriggering: true
+                    providerId: zai
+                    status: OK
+                    trackerId: tracker-2
+                    trackerName: z.ai
+        result:
+          data:
+            type: usage-snapshot
+            usage:
+              providers:
+                - isTriggering: true
+                  providerId: zai
+                  status: OK
+                  trackerId: tracker-2
+                  trackerName: z.ai
+          success: true
+      # --- usage-snapshot variant with the failure sentence a tracker carries
+      # after its last trigger prompt failed ---
+      - params:
+          - message:
+              type: usage-snapshot
+              usage:
+                providers:
+                  - providerId: zai
+                    status: OK
+                    trackerId: tracker-2
+                    trackerName: z.ai
+                    triggerErrorMessage: 'Trigger prompt failed (exit 127): command not found: claude'
+        result:
+          data:
+            type: usage-snapshot
+            usage:
+              providers:
+                - providerId: zai
+                  status: OK
+                  trackerId: tracker-2
+                  trackerName: z.ai
+                  triggerErrorMessage: 'Trigger prompt failed (exit 127): command not found: claude'
+          success: true
       # --- sessions-snapshot variant ---
       - params:
           - message:

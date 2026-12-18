@@ -20,12 +20,14 @@ const providerSnapshotSchema = z.object({
   fetchedAt: z.number().optional(),
   isAutoRefreshPaused: z.boolean().optional(),
   isRefreshing: z.boolean().optional(),
+  isTriggering: z.boolean().optional(),
   nextRefreshAt: z.number().optional(),
   providerId: z.enum(ProviderIdMapper),
   refreshIntervalMs: z.number().optional(),
   status: z.enum(UsageActivityStatus),
   trackerId: z.string(),
   trackerName: z.string(),
+  triggerErrorMessage: z.string().optional(),
   usage: z.array(usageWindowSchema).optional(),
 })
 const usageSnapshotSchema = z.object({

@@ -185,29 +185,53 @@ methods:
       # false when it ends) and the tracker is polled once right after so the fresh
       # window shows without waiting for the next interval. The snapshots emitted
       # while that poll runs still read isTriggering false. A second call during
-      # the same run is ignored, so one click fires exactly one prompt.
+      # the same run is ignored, so one click fires exactly one prompt. No
+      # snapshot carries a trigger error: the command's own output is not an error.
       - params:
           - exitCode: 0
             isTimedOut: false
+            output: Claude
             trackerId: scenario-tracker
         result:
           commandsRun:
             - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
           emittedIsTriggering: [true, false, false, false]
+          emittedTriggerErrorMessages: [!undefined, !undefined, !undefined, !undefined]
           isFirstResultReturned: true
           isSecondResultReturned: false
           pollCount: 1
       # A trigger prompt that fails: the run is announced and ended the same way,
       # the result still reaches the caller (the card shows why it failed) and no
-      # poll follows.
+      # poll follows. The snapshot that ends the run carries the failure sentence,
+      # so a client that only watches snapshots (the mobile app) learns the outcome.
       - params:
           - exitCode: 127
             isTimedOut: false
+            output: 'zsh: command not found: claude'
             trackerId: scenario-tracker
         result:
           commandsRun:
             - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
           emittedIsTriggering: [true, false]
+          emittedTriggerErrorMessages:
+            - !undefined
+            - 'Trigger prompt failed (exit 127): zsh: command not found: claude'
+          isFirstResultReturned: true
+          isSecondResultReturned: false
+          pollCount: 0
+      # A trigger prompt that times out reports the timeout, never the exit code.
+      - params:
+          - exitCode: 124
+            isTimedOut: true
+            output: ''
+            trackerId: scenario-tracker
+        result:
+          commandsRun:
+            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
+          emittedIsTriggering: [true, false]
+          emittedTriggerErrorMessages:
+            - !undefined
+            - Trigger prompt timed out after 60 seconds
           isFirstResultReturned: true
           isSecondResultReturned: false
           pollCount: 0
@@ -216,10 +240,28 @@ methods:
       - params:
           - exitCode: 0
             isTimedOut: false
+            output: ''
             trackerId: missing-tracker
         result:
           commandsRun: []
           emittedIsTriggering: []
+          emittedTriggerErrorMessages: []
           isFirstResultReturned: false
           isSecondResultReturned: false
           pollCount: 0
+  triggerTrackerOutcomeAfterRetry:
+    terms:
+      # A failed run leaves its sentence on every snapshot until the next trigger
+      # attempt: the snapshot that starts the retry clears it, and a clean retry
+      # ends with no trigger error left on the tracker.
+      - params:
+          - trackerId: scenario-tracker
+        result:
+          emittedTriggerErrorMessages:
+            - !undefined
+            - 'Trigger prompt failed (exit 127): boom'
+            - !undefined
+            - !undefined
+            - !undefined
+            - !undefined
+          finalTriggerErrorMessage: !undefined
