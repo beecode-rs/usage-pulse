@@ -1,0 +1,182 @@
+# Contract for TrackerRefreshIntervalService, which picks the refresh interval that
+# applies to a tracker at one point in time: the work hours interval while the local
+# wall clock sits inside the tracker's work hours window, the off hours interval
+# everywhere else. The window opens at its start (inclusive) and closes at its end
+# (exclusive); a start after the end is a window that crosses midnight. The harness
+# builds every instant from local wall clock parts on Monday 2026-01-05, so the terms
+# hold in every machine time zone. Every schedule uses the 600000 ms work hours
+# interval and the 1200000 ms off hours interval; the default window runs from 10:00
+# (36000000) to 18:00 (64800000).
+subject: trackerRefreshIntervalServiceContractHarness
+module: ./__tests__/_tracker-refresh-interval-service-contract-harness.js
+subjectType: function
+methods:
+  isWithinWorkHours:
+    terms:
+      # One millisecond before the default window opens.
+      - params:
+          - localHour: 9
+            localMillisecond: 999
+            localMinute: 59
+            schedule: &defaultSchedule
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
+        result: false
+      # The start belongs to the window.
+      - params:
+          - localHour: 10
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: true
+      # Midday sits inside the window.
+      - params:
+          - localHour: 14
+            localMinute: 30
+            schedule: *defaultSchedule
+        result: true
+      # One millisecond before the window closes is still inside.
+      - params:
+          - localHour: 17
+            localMillisecond: 999
+            localMinute: 59
+            schedule: *defaultSchedule
+        result: true
+      # The end itself is already outside the window.
+      - params:
+          - localHour: 18
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: false
+      # Midnight is outside the default window.
+      - params:
+          - localHour: 0
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: false
+      # Late evening is outside the default window.
+      - params:
+          - localHour: 23
+            localMinute: 30
+            schedule: *defaultSchedule
+        result: false
+      # A window from 22:00 (79200000) to 06:00 (21600000) crosses midnight: the late
+      # evening is inside it.
+      - params:
+          - localHour: 23
+            localMinute: 0
+            schedule:
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 21600000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 79200000
+        result: true
+      # The same overnight window: the small hours are inside it.
+      - params:
+          - localHour: 3
+            localMinute: 0
+            schedule: &overnightSchedule
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 21600000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 79200000
+        result: true
+      # The same overnight window: midday is outside it.
+      - params:
+          - localHour: 12
+            localMinute: 0
+            schedule: *overnightSchedule
+        result: false
+      # The same overnight window: its end at 06:00 is outside.
+      - params:
+          - localHour: 6
+            localMinute: 0
+            schedule: *overnightSchedule
+        result: false
+      # The same overnight window: its start at 22:00 is inside.
+      - params:
+          - localHour: 22
+            localMinute: 0
+            schedule: *overnightSchedule
+        result: true
+      # A start equal to the end is an empty window: no point in time is inside it.
+      - params:
+          - localHour: 10
+            localMinute: 30
+            schedule:
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 36000000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
+        result: false
+      # A window from 00:00 to 23:59 (86340000), the widest the settings allow, reaches
+      # the last hour of the day.
+      - params:
+          - localHour: 23
+            localMinute: 58
+            schedule: &wholeDaySchedule
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 86340000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 0
+        result: true
+      # The same window: midnight is inside it.
+      - params:
+          - localHour: 0
+            localMinute: 0
+            schedule: *wholeDaySchedule
+        result: true
+      # The same window: its end at 23:59 is already outside.
+      - params:
+          - localHour: 23
+            localMinute: 59
+            schedule: *wholeDaySchedule
+        result: false
+  resolveActiveRefreshIntervalMs:
+    terms:
+      # Inside the default window the work hours interval applies.
+      - params:
+          - localHour: 12
+            localMinute: 0
+            schedule: &defaultSchedule
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
+        result: 600000
+      # Outside the window the off hours interval applies.
+      - params:
+          - localHour: 20
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: 1200000
+      # The start of the window already uses the work hours interval.
+      - params:
+          - localHour: 10
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: 600000
+      # The end of the window already uses the off hours interval.
+      - params:
+          - localHour: 18
+            localMinute: 0
+            schedule: *defaultSchedule
+        result: 1200000
+      # An overnight window from 22:00 to 06:00 uses the work hours interval late at
+      # night.
+      - params:
+          - localHour: 23
+            localMinute: 30
+            schedule: &overnightSchedule
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 21600000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 79200000
+        result: 600000
+      # The same overnight window uses the off hours interval in the morning.
+      - params:
+          - localHour: 8
+            localMinute: 0
+            schedule: *overnightSchedule
+        result: 1200000

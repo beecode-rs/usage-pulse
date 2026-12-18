@@ -166,6 +166,10 @@ export const DevelopmentPage = (props: {
     return
   }
 
+  const handlePreviewTrigger = (): void => {
+    return
+  }
+
   return (
     <div className="development-page">
       <header>
@@ -179,12 +183,15 @@ export const DevelopmentPage = (props: {
       <UsageDashboardProviderUsageCard
         isAutoRefreshPaused={isPreviewAutoRefreshPaused}
         isRefreshing={isPreviewRefreshing}
+        isTriggering={false}
         nowMs={resolvePreviewNowMs()}
         onOpenSettings={handlePreviewOpenSettings}
         onRefresh={handlePreviewRefresh}
         onToggleAutoRefresh={handlePreviewToggleAutoRefresh}
+        onTrigger={handlePreviewTrigger}
         providerSnapshot={resolvePreviewSnapshot()}
         refreshIntervalMs={constant.development.page.preview.refreshIntervalMs}
+        triggerCommand=""
       />
       <section className="development-page-panel">
         <DevelopmentSliderField

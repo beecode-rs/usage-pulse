@@ -29,5 +29,6 @@ export enum IpcChannelMapper {
   USAGE_REFRESH = 'usage:refresh',
   USAGE_REFRESH_TRACKER = 'usage:refresh-tracker',
   USAGE_SET_TRACKER_PAUSED = 'usage:set-tracker-paused',
+  USAGE_TRIGGER_TRACKER = 'usage:trigger-tracker',
   USAGE_UPDATE = 'usage:update',
 }

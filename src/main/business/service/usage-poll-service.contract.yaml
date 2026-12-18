@@ -86,6 +86,44 @@ methods:
           lastAccessToken: stale-access-token
           outcomeErrorMessage: ''
           refreshCommandUsed: ''
+  refreshIntervalByWorkHoursCheckpoints:
+    terms:
+      # The tracker works 10:00 to 18:00 with a short work hours interval and a longer
+      # off hours interval. At local noon every cycle starts inside the work hours, so
+      # polls follow the work hours interval and every snapshot carries it. A manual
+      # refresh at 20:00 starts a cycle in the off hours: the snapshot then carries the
+      # off hours interval and the next poll waits for it.
+      - params:
+          - offHoursIntervalMs: 5000
+            workHoursIntervalMs: 1000
+        result:
+          - pollCount: 1
+            refreshIntervalMs: 1000
+          - pollCount: 3
+            refreshIntervalMs: 1000
+          - pollCount: 4
+            refreshIntervalMs: 5000
+          - pollCount: 4
+            refreshIntervalMs: 5000
+          - pollCount: 5
+            refreshIntervalMs: 5000
+  resumeDelayByWorkHoursPollCounts:
+    terms:
+      # A snapshot last fetched at 17:45 resumes at 17:50, halfway through the cycle
+      # its fetch started: the next poll is due at 17:55, ten minutes after the fetch,
+      # because that cycle began inside the work hours. The 17:55 poll starts another
+      # work hours cycle, due at 18:05. The 18:05 poll starts a cycle in the off hours,
+      # so the next poll waits twice the work hours interval, until 18:25.
+      - params:
+          - offHoursIntervalMs: 1200000
+            workHoursIntervalMs: 600000
+        result:
+          - 0
+          - 0
+          - 1
+          - 2
+          - 2
+          - 3
   refreshTrackerEmittedNextRefreshDeltas:
     terms:
       # Each poll emits twice: once while refreshing (nextRefreshAt cleared) and once after
@@ -140,3 +178,48 @@ methods:
           - 3
           - 4
           - 4
+  triggerTrackerOutcome:
+    terms:
+      # A trigger prompt that exits cleanly: the tracker's prompt and model become
+      # one shell command, the snapshot announces the run (isTriggering true, then
+      # false when it ends) and the tracker is polled once right after so the fresh
+      # window shows without waiting for the next interval. The snapshots emitted
+      # while that poll runs still read isTriggering false. A second call during
+      # the same run is ignored, so one click fires exactly one prompt.
+      - params:
+          - exitCode: 0
+            isTimedOut: false
+            trackerId: scenario-tracker
+        result:
+          commandsRun:
+            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
+          emittedIsTriggering: [true, false, false, false]
+          isFirstResultReturned: true
+          isSecondResultReturned: false
+          pollCount: 1
+      # A trigger prompt that fails: the run is announced and ended the same way,
+      # the result still reaches the caller (the card shows why it failed) and no
+      # poll follows.
+      - params:
+          - exitCode: 127
+            isTimedOut: false
+            trackerId: scenario-tracker
+        result:
+          commandsRun:
+            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
+          emittedIsTriggering: [true, false]
+          isFirstResultReturned: true
+          isSecondResultReturned: false
+          pollCount: 0
+      # An unknown tracker (for example one removed while its card was still on
+      # screen) runs nothing, announces nothing and returns no result.
+      - params:
+          - exitCode: 0
+            isTimedOut: false
+            trackerId: missing-tracker
+        result:
+          commandsRun: []
+          emittedIsTriggering: []
+          isFirstResultReturned: false
+          isSecondResultReturned: false
+          pollCount: 0

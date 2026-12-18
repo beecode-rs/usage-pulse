@@ -1,0 +1,134 @@
+# Contract for TrackerTriggerService, the one place that knows how a tracker's
+# trigger prompt becomes a shell command and how a finished run reads for the
+# user. resolveCommand fills the provider's command template with the tracker's
+# prompt and model, each wrapped as a single-quoted shell word so quotes and
+# special characters in a prompt cannot break (or inject into) the command line.
+# isOk and resolveErrorMessage turn the exit code, the timeout flag and the
+# captured output of a run into the state and sentence the usage card shows.
+subject: TrackerTriggerService
+module: ./tracker-trigger-service.js
+subjectType: class
+constructor:
+  # A fresh instance carries no own fields, so it serializes as an empty object.
+  terms:
+    - params: []
+      result: {}
+methods:
+  isOk:
+    terms:
+      # No run recorded yet for this tracker: nothing to celebrate.
+      - constructorParams: []
+        params:
+          - {}
+        result: false
+      # A run that exited cleanly is the success the card flashes on.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 1200
+              exitCode: 0
+              isTimedOut: false
+              output: Claude
+        result: true
+      # Any non-zero exit is a failure, timeout flag or not.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 60000
+              exitCode: 124
+              isTimedOut: true
+              output: ''
+        result: false
+  resolveCommand:
+    terms:
+      # The Claude defaults: the name prompt on the smallest (cheapest) model.
+      - constructorParams: []
+        params:
+          - tracker:
+              providerId: claude
+              triggerModel: haiku
+              triggerPrompt: what is your name, only name
+        result: claude -p 'what is your name, only name' --model 'haiku'
+      # The z.ai defaults resolve through the same template with the z.ai
+      # smallest model.
+      - constructorParams: []
+        params:
+          - tracker:
+              providerId: zai
+              triggerModel: glm-5.3-flash
+              triggerPrompt: what is your name, only name
+        result: claude -p 'what is your name, only name' --model 'glm-5.3-flash'
+      # A custom prompt and model land in the same positions.
+      - constructorParams: []
+        params:
+          - tracker:
+              providerId: claude
+              triggerModel: sonnet
+              triggerPrompt: 'Say "hi" and exit'
+        result: 'claude -p ''Say "hi" and exit'' --model ''sonnet'''
+      # A single quote inside the prompt is escaped the POSIX way, so the
+      # command line still hands the CLI one literal prompt.
+      - constructorParams: []
+        params:
+          - tracker:
+              providerId: claude
+              triggerModel: haiku
+              triggerPrompt: "what's your name"
+        result: "claude -p 'what'\\''s your name' --model 'haiku'"
+      # A prompt that itself contains a placeholder name is substituted in one
+      # pass, so the literal text inside the prompt survives untouched.
+      - constructorParams: []
+        params:
+          - tracker:
+              providerId: claude
+              triggerModel: haiku
+              triggerPrompt: 'what does {model} mean'
+        result: 'claude -p ''what does {model} mean'' --model ''haiku'''
+  resolveErrorMessage:
+    terms:
+      # A clean exit carries no error.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 1200
+              exitCode: 0
+              isTimedOut: false
+              output: Claude
+        result: ''
+      # A timed out run reports the timeout, never the exit code.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 60000
+              exitCode: 124
+              isTimedOut: true
+              output: ''
+        result: Trigger prompt timed out after 60 seconds
+      # A failed run shows the exit code and what the command printed.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 15
+              exitCode: 127
+              isTimedOut: false
+              output: 'zsh: command not found: claude'
+        result: 'Trigger prompt failed (exit 127): zsh: command not found: claude'
+      # Surrounding whitespace in the output is trimmed before it is shown.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 15
+              exitCode: 1
+              isTimedOut: false
+              output: '  boom  '
+        result: 'Trigger prompt failed (exit 1): boom'
+      # A failed run that printed nothing (or only whitespace) shows the exit
+      # code alone.
+      - constructorParams: []
+        params:
+          - triggerResult:
+              durationMs: 15
+              exitCode: 1
+              isTimedOut: false
+              output: '   '
+        result: Trigger prompt failed (exit 1)

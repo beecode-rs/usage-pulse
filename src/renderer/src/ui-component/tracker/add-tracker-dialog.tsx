@@ -40,19 +40,21 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
     void loadOsPlatform()
   }, [])
 
-  const resolveDefaultRefreshIntervalMs = (providerId: ProviderIdMapper): number => {
+  const createBlankTracker = (providerId: ProviderIdMapper): TrackerConfig => {
+    const { defaultModel: defaultTriggerModel, defaultPrompt: defaultTriggerPrompt } =
+      constant.trackerTrigger.defaultsByProviderId[providerId]
     const catalogEntry = constant.providerCatalog.find((entry) => {
       return entry.id === providerId
     })
-
-    if (catalogEntry === undefined) {
-      return constant.trackerRefreshInterval.minMs
+    const defaultRefreshSchedule = {
+      offHoursRefreshIntervalMs:
+        catalogEntry?.defaultOffHoursRefreshIntervalMs ?? constant.trackerRefreshInterval.minMs,
+      workHoursEndMs: constant.trackerWorkHours.default.endMs,
+      workHoursRefreshIntervalMs:
+        catalogEntry?.defaultWorkHoursRefreshIntervalMs ?? constant.trackerRefreshInterval.minMs,
+      workHoursStartMs: constant.trackerWorkHours.default.startMs,
     }
 
-    return catalogEntry.defaultRefreshIntervalMs
-  }
-
-  const createBlankTracker = (providerId: ProviderIdMapper): TrackerConfig => {
     switch (providerId) {
       case ProviderIdMapper.CLAUDE: {
         return {
@@ -64,7 +66,9 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
           isAutoRefreshPaused: false,
           name: '',
           providerId: ProviderIdMapper.CLAUDE,
-          refreshIntervalMs: resolveDefaultRefreshIntervalMs(ProviderIdMapper.CLAUDE),
+          ...defaultRefreshSchedule,
+          triggerModel: defaultTriggerModel,
+          triggerPrompt: defaultTriggerPrompt,
         }
       }
 
@@ -75,7 +79,9 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
           isAutoRefreshPaused: false,
           name: '',
           providerId: ProviderIdMapper.ZAI,
-          refreshIntervalMs: resolveDefaultRefreshIntervalMs(ProviderIdMapper.ZAI),
+          ...defaultRefreshSchedule,
+          triggerModel: defaultTriggerModel,
+          triggerPrompt: defaultTriggerPrompt,
         }
       }
 

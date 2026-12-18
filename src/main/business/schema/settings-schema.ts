@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { objectUtil } from '#src/main/util/object-util'
 import { ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access-token-source-enum'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-trigger-day-mapper-enum'
@@ -29,13 +30,40 @@ const idSchema = z
 const accessTokenSchema = z.string().catch('')
 const accessTokenSourceSchema = z.enum(ClaudeAccessTokenSource).catch(ClaudeAccessTokenSource.MANUAL)
 const trackerDefaultsByProviderId = constant.providerCatalog.reduce<
-  Partial<Record<ProviderIdMapper, { defaultName: string; defaultRefreshIntervalMs: number }>>
+  Partial<
+    Record<
+      ProviderIdMapper,
+      { defaultName: string; defaultOffHoursRefreshIntervalMs: number; defaultWorkHoursRefreshIntervalMs: number }
+    >
+  >
 >((trackerDefaults, entry) => {
   return {
     ...trackerDefaults,
-    [entry.id]: { defaultName: entry.name, defaultRefreshIntervalMs: entry.defaultRefreshIntervalMs },
+    [entry.id]: {
+      defaultName: entry.name,
+      defaultOffHoursRefreshIntervalMs: entry.defaultOffHoursRefreshIntervalMs,
+      defaultWorkHoursRefreshIntervalMs: entry.defaultWorkHoursRefreshIntervalMs,
+    },
   }
 }, {})
+const trackerRefreshIntervalSchema = (params: { fallback: number }): z.ZodType<number> => {
+  const { fallback } = params
+
+  return clampedNumberSchema({
+    fallback,
+    max: constant.trackerRefreshInterval.maxMs,
+    min: constant.trackerRefreshInterval.minMs,
+  })
+}
+const trackerWorkHoursBoundSchema = (params: { fallback: number }): z.ZodType<number> => {
+  const { fallback } = params
+
+  return clampedNumberSchema({
+    fallback,
+    max: constant.trackerWorkHours.maxMs,
+    min: constant.trackerWorkHours.minMs,
+  })
+}
 const triggerDaySchema = z.enum(ScheduleTriggerDayMapper)
 const triggerTimeSchema = z.string().refine((time) => {
   return constant.twentyFourHourTimeRegex.test(time)
@@ -128,14 +156,25 @@ const claudeTrackerSchema = z.object({
     .string()
     .min(1)
     .catch(trackerDefaultsByProviderId[ProviderIdMapper.CLAUDE]?.defaultName ?? ProviderIdMapper.CLAUDE),
-  providerId: z.literal(ProviderIdMapper.CLAUDE),
-  refreshIntervalMs: clampedNumberSchema({
+  offHoursRefreshIntervalMs: trackerRefreshIntervalSchema({
     fallback:
-      trackerDefaultsByProviderId[ProviderIdMapper.CLAUDE]?.defaultRefreshIntervalMs ??
+      trackerDefaultsByProviderId[ProviderIdMapper.CLAUDE]?.defaultOffHoursRefreshIntervalMs ??
       constant.trackerRefreshInterval.minMs,
-    max: constant.trackerRefreshInterval.maxMs,
-    min: constant.trackerRefreshInterval.minMs,
   }),
+  providerId: z.literal(ProviderIdMapper.CLAUDE),
+  triggerModel: trimmedNonEmptyStringSchema.catch(
+    constant.trackerTrigger.defaultsByProviderId[ProviderIdMapper.CLAUDE].defaultModel,
+  ),
+  triggerPrompt: trimmedNonEmptyStringSchema.catch(
+    constant.trackerTrigger.defaultsByProviderId[ProviderIdMapper.CLAUDE].defaultPrompt,
+  ),
+  workHoursEndMs: trackerWorkHoursBoundSchema({ fallback: constant.trackerWorkHours.default.endMs }),
+  workHoursRefreshIntervalMs: trackerRefreshIntervalSchema({
+    fallback:
+      trackerDefaultsByProviderId[ProviderIdMapper.CLAUDE]?.defaultWorkHoursRefreshIntervalMs ??
+      constant.trackerRefreshInterval.minMs,
+  }),
+  workHoursStartMs: trackerWorkHoursBoundSchema({ fallback: constant.trackerWorkHours.default.startMs }),
 })
 const zaiTrackerSchema = z.object({
   accessToken: accessTokenSchema,
@@ -145,16 +184,45 @@ const zaiTrackerSchema = z.object({
     .string()
     .min(1)
     .catch(trackerDefaultsByProviderId[ProviderIdMapper.ZAI]?.defaultName ?? ProviderIdMapper.ZAI),
-  providerId: z.literal(ProviderIdMapper.ZAI),
-  refreshIntervalMs: clampedNumberSchema({
+  offHoursRefreshIntervalMs: trackerRefreshIntervalSchema({
     fallback:
-      trackerDefaultsByProviderId[ProviderIdMapper.ZAI]?.defaultRefreshIntervalMs ??
+      trackerDefaultsByProviderId[ProviderIdMapper.ZAI]?.defaultOffHoursRefreshIntervalMs ??
       constant.trackerRefreshInterval.minMs,
-    max: constant.trackerRefreshInterval.maxMs,
-    min: constant.trackerRefreshInterval.minMs,
   }),
+  providerId: z.literal(ProviderIdMapper.ZAI),
+  triggerModel: trimmedNonEmptyStringSchema.catch(
+    constant.trackerTrigger.defaultsByProviderId[ProviderIdMapper.ZAI].defaultModel,
+  ),
+  triggerPrompt: trimmedNonEmptyStringSchema.catch(
+    constant.trackerTrigger.defaultsByProviderId[ProviderIdMapper.ZAI].defaultPrompt,
+  ),
+  workHoursEndMs: trackerWorkHoursBoundSchema({ fallback: constant.trackerWorkHours.default.endMs }),
+  workHoursRefreshIntervalMs: trackerRefreshIntervalSchema({
+    fallback:
+      trackerDefaultsByProviderId[ProviderIdMapper.ZAI]?.defaultWorkHoursRefreshIntervalMs ??
+      constant.trackerRefreshInterval.minMs,
+  }),
+  workHoursStartMs: trackerWorkHoursBoundSchema({ fallback: constant.trackerWorkHours.default.startMs }),
 })
-const trackerSchema = z.discriminatedUnion('providerId', [claudeTrackerSchema, zaiTrackerSchema])
+const migrateLegacyRefreshIntervalMs = (rawTracker: unknown): unknown => {
+  const rawRecord = objectUtil.asRecord(rawTracker)
+
+  if (rawRecord === undefined || rawRecord.workHoursRefreshIntervalMs !== undefined) {
+    return rawTracker
+  }
+
+  const { refreshIntervalMs, ...trackerFields } = rawRecord
+
+  if (typeof refreshIntervalMs !== 'number') {
+    return trackerFields
+  }
+
+  return { ...trackerFields, workHoursRefreshIntervalMs: refreshIntervalMs }
+}
+const trackerSchema = z.preprocess(
+  migrateLegacyRefreshIntervalMs,
+  z.discriminatedUnion('providerId', [claudeTrackerSchema, zaiTrackerSchema]),
+)
 const sshHostsSchema = z
   .array(z.unknown())
   .transform((sshHosts) => {
@@ -242,6 +310,14 @@ const boundedIntSchema = (params: { max: number; min: number }): z.ZodType<numbe
   return z.number().int().max(max).min(min)
 }
 
+const strictTrackerRefreshIntervalSchema: z.ZodType<number> = boundedIntSchema({
+  max: constant.trackerRefreshInterval.maxMs,
+  min: constant.trackerRefreshInterval.minMs,
+})
+const strictTrackerWorkHoursBoundSchema: z.ZodType<number> = boundedIntSchema({
+  max: constant.trackerWorkHours.maxMs,
+  min: constant.trackerWorkHours.minMs,
+})
 const strictAccessTokenSchema = z.string()
 const strictAccessTokenSourceSchema = z.enum(ClaudeAccessTokenSource)
 const strictIdSchema = z.string().min(1)
@@ -291,22 +367,26 @@ const strictClaudeTrackerSchema = z.object({
   isAccessTokenRefreshEnabled: z.boolean(),
   isAutoRefreshPaused: z.boolean(),
   name: trimmedNonEmptyStringSchema,
+  offHoursRefreshIntervalMs: strictTrackerRefreshIntervalSchema,
   providerId: z.literal(ProviderIdMapper.CLAUDE),
-  refreshIntervalMs: boundedIntSchema({
-    max: constant.trackerRefreshInterval.maxMs,
-    min: constant.trackerRefreshInterval.minMs,
-  }),
+  triggerModel: trimmedNonEmptyStringSchema,
+  triggerPrompt: trimmedNonEmptyStringSchema,
+  workHoursEndMs: strictTrackerWorkHoursBoundSchema,
+  workHoursRefreshIntervalMs: strictTrackerRefreshIntervalSchema,
+  workHoursStartMs: strictTrackerWorkHoursBoundSchema,
 })
 const strictZaiTrackerSchema = z.object({
   accessToken: strictAccessTokenSchema,
   id: strictIdSchema,
   isAutoRefreshPaused: z.boolean(),
   name: trimmedNonEmptyStringSchema,
+  offHoursRefreshIntervalMs: strictTrackerRefreshIntervalSchema,
   providerId: z.literal(ProviderIdMapper.ZAI),
-  refreshIntervalMs: boundedIntSchema({
-    max: constant.trackerRefreshInterval.maxMs,
-    min: constant.trackerRefreshInterval.minMs,
-  }),
+  triggerModel: trimmedNonEmptyStringSchema,
+  triggerPrompt: trimmedNonEmptyStringSchema,
+  workHoursEndMs: strictTrackerWorkHoursBoundSchema,
+  workHoursRefreshIntervalMs: strictTrackerRefreshIntervalSchema,
+  workHoursStartMs: strictTrackerWorkHoursBoundSchema,
 })
 const strictTrackerSchema = z.discriminatedUnion('providerId', [strictClaudeTrackerSchema, strictZaiTrackerSchema])
 

@@ -28,8 +28,13 @@ const zaiTrackerFixture: TrackerConfig = {
   id: 'tracker-main',
   isAutoRefreshPaused: false,
   name: 'z.ai',
+  offHoursRefreshIntervalMs: 60_000,
   providerId: ProviderIdMapper.ZAI,
-  refreshIntervalMs: 60_000,
+  triggerModel: 'glm-5.3-flash',
+  triggerPrompt: 'what is your name, only name',
+  workHoursEndMs: 64_800_000,
+  workHoursRefreshIntervalMs: 60_000,
+  workHoursStartMs: 36_000_000,
 }
 
 const sessionWaitingFixture: SessionInfo = {

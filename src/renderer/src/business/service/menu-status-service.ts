@@ -136,19 +136,15 @@ export class MenuStatusService {
     return undefined
   }
 
-  resolveStaleStatusDot(params: {
-    now: number
-    refreshIntervalMsByTrackerId?: Record<string, number>
-    snapshot?: UsageSnapshot
-  }): MenuStatusDotMapper | undefined {
-    const { now, refreshIntervalMsByTrackerId, snapshot } = params
+  resolveStaleStatusDot(params: { now: number; snapshot?: UsageSnapshot }): MenuStatusDotMapper | undefined {
+    const { now, snapshot } = params
     const stalenessService = new UsageStalenessService()
 
     const isAnyProviderStale = (snapshot?.providers ?? []).some((provider) => {
       return stalenessService.isSnapshotStale({
         nowMs: now,
         providerSnapshot: provider,
-        refreshIntervalMs: refreshIntervalMsByTrackerId?.[provider.trackerId],
+        refreshIntervalMs: provider.refreshIntervalMs,
       })
     })
 

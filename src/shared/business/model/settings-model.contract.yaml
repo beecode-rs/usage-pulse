@@ -41,8 +41,11 @@ constructor:
                 id: 't-1'
                 isAutoRefreshPaused: false
                 name: 'Claude'
+                offHoursRefreshIntervalMs: 1200000
                 providerId: 'claude'
-                refreshIntervalMs: 900000
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 900000
+                workHoursStartMs: 36000000
       result:
         isMobileServerEnabled: true
         isSchedulingEnabled: true
@@ -60,8 +63,11 @@ constructor:
             id: 't-1'
             isAutoRefreshPaused: false
             name: 'Claude'
+            offHoursRefreshIntervalMs: 1200000
             providerId: 'claude'
-            refreshIntervalMs: 900000
+            workHoursEndMs: 64800000
+            workHoursRefreshIntervalMs: 900000
+            workHoursStartMs: 36000000
         triggers: []
         waitingSoundId: chime
 methods:
@@ -115,14 +121,20 @@ methods:
                   id: 't-1'
                   isAutoRefreshPaused: false
                   name: 'Claude'
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: 'claude'
-                  refreshIntervalMs: 900000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 900000
+                  workHoursStartMs: 36000000
                 - accessToken: 'zk'
                   id: 't-2'
                   isAutoRefreshPaused: false
                   name: 'z.ai'
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: 'zai'
-                  refreshIntervalMs: 900000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 900000
+                  workHoursStartMs: 36000000
               triggers: []
               waitingSoundId: chime
         params:
@@ -145,14 +157,20 @@ methods:
               id: 't-1'
               isAutoRefreshPaused: true
               name: 'Claude'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'claude'
-              refreshIntervalMs: 900000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 900000
+              workHoursStartMs: 36000000
             - accessToken: 'zk'
               id: 't-2'
               isAutoRefreshPaused: false
               name: 'z.ai'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'zai'
-              refreshIntervalMs: 900000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 900000
+              workHoursStartMs: 36000000
           triggers: []
           waitingSoundId: chime
   withTriggerEnabled:

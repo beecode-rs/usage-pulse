@@ -1,0 +1,14 @@
+.tracker-work-hours-range {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.tracker-work-hours-range .settings-field-input {
+  flex: 1;
+}
+
+.tracker-work-hours-separator {
+  color: var(--ink-muted);
+  font-size: 13px;
+}

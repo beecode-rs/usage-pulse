@@ -93,6 +93,12 @@ as a `type` (per reviewer preference), keeping the `I` prefix like the `TrackerC
 in `settings-model.ts`. Note that every other object shape in the shared models is an
 `interface`; `type` was otherwise reserved for unions and listeners.
 
+> **Superseded 2026-12-18 (work hours refresh):** `defaultRefreshIntervalMs` became two
+> keys, `defaultWorkHoursRefreshIntervalMs` (10 minutes) and
+> `defaultOffHoursRefreshIntervalMs` (20 minutes). The snippet below keeps the old single
+> key as the record of that move. The default work hours themselves (10:00 to 18:00, local
+> time) are not a property of a provider and live in `constant.trackerWorkHours`.
+
 ```typescript
 import type { ProviderId } from '#src/shared/business/model/usage-model'
 

@@ -1,4 +1,5 @@
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { SettingsUpdateListener, UsageSnapshot, UsageUpdateListener } from '#src/shared/business/model/usage-model'
 
 export const usageClientService = {
@@ -38,5 +39,10 @@ export const usageClientService = {
     const { onUpdate } = params
 
     return window.usageApi.onUsageUpdate({ onUpdate })
+  },
+  triggerTracker: (params: { trackerId: string }): Promise<TrackerTriggerResult | undefined> => {
+    const { trackerId } = params
+
+    return window.usageApi.triggerTracker({ trackerId })
   },
 }

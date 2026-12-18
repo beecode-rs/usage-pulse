@@ -1,15 +1,14 @@
 import type { ReactElement } from 'react'
 
 import { trackerAccessTokenSourceService } from '#src/renderer/src/business/service/tracker-access-token-source-service'
+import { TrackerRefreshIntervalField } from '#src/renderer/src/ui-component/tracker/refresh-interval-field'
+import { TrackerWorkHoursField } from '#src/renderer/src/ui-component/tracker/work-hours-field'
 import { ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access-token-source-enum'
 import type { OS } from '#src/shared/business/enum/os-enum'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import type { TrackerConfig } from '#src/shared/business/model/settings-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 import { constant } from '#src/shared/util/constant'
-
-const maxTrackerRefreshIntervalMinutes = constant.trackerRefreshInterval.maxMs / 60_000
-
-const minTrackerRefreshIntervalMinutes = constant.trackerRefreshInterval.minMs / 60_000
 
 export const TrackerConfigFields = (props: {
   config: TrackerConfig
@@ -21,6 +20,9 @@ export const TrackerConfigFields = (props: {
     return entry.id === config.providerId
   })
   const providerDisplayName = catalogEntry?.name ?? config.providerId
+  const { defaultModel: defaultTriggerModel, defaultPrompt: defaultTriggerPrompt } =
+    constant.trackerTrigger.defaultsByProviderId[config.providerId]
+  const triggerCommand = new TrackerTriggerService().resolveCommand({ tracker: config })
   const { selectedAccessTokenSource, systemAccessTokenOption } = trackerAccessTokenSourceService.resolveSelection({
     config,
     osPlatform,
@@ -131,31 +133,66 @@ export const TrackerConfigFields = (props: {
           />
         </label>
       )}
-      <label className="settings-field">
-        <span className="settings-field-label">Refresh interval (minutes)</span>
-        <input
-          className="settings-field-input"
-          max={maxTrackerRefreshIntervalMinutes}
-          min={minTrackerRefreshIntervalMinutes}
-          onChange={(event) => {
-            const minutes = Number.parseInt(event.target.value, 10)
-
-            if (!Number.isFinite(minutes)) {
-              return
-            }
-
-            const clampedMinutes = Math.min(
-              Math.max(minutes, minTrackerRefreshIntervalMinutes),
-              maxTrackerRefreshIntervalMinutes,
-            )
-
-            onChange({ ...config, refreshIntervalMs: clampedMinutes * 60_000 })
+      <fieldset className="settings-group">
+        <legend className="settings-group-title">Auto-refresh</legend>
+        <TrackerWorkHoursField
+          endMs={config.workHoursEndMs}
+          onChange={(workHours) => {
+            onChange({ ...config, ...workHours })
           }}
-          type="number"
-          value={Math.round(config.refreshIntervalMs / 60_000)}
+          startMs={config.workHoursStartMs}
         />
-        <span className="settings-hint">How often this tracker refreshes automatically.</span>
-      </label>
+        <TrackerRefreshIntervalField
+          hint="How often this tracker refreshes automatically during its work hours."
+          label="Work hours refresh interval (minutes)"
+          onChange={(workHoursRefreshIntervalMs) => {
+            onChange({ ...config, workHoursRefreshIntervalMs })
+          }}
+          valueMs={config.workHoursRefreshIntervalMs}
+        />
+        <TrackerRefreshIntervalField
+          hint="How often this tracker refreshes automatically outside its work hours, usually longer."
+          label="Off hours refresh interval (minutes)"
+          onChange={(offHoursRefreshIntervalMs) => {
+            onChange({ ...config, offHoursRefreshIntervalMs })
+          }}
+          valueMs={config.offHoursRefreshIntervalMs}
+        />
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend className="settings-group-title">Trigger</legend>
+        <label className="settings-field">
+          <span className="settings-field-label">Trigger prompt</span>
+          <input
+            className="settings-field-input"
+            onChange={(event) => {
+              onChange({ ...config, triggerPrompt: event.target.value })
+            }}
+            placeholder={defaultTriggerPrompt}
+            type="text"
+            value={config.triggerPrompt}
+          />
+          <span className="settings-hint">
+            Tiny prompt the trigger button on the usage card sends, to open a fresh 5-hour usage window on demand.
+          </span>
+        </label>
+        <label className="settings-field">
+          <span className="settings-field-label">Trigger model</span>
+          <input
+            className="settings-field-input"
+            onChange={(event) => {
+              onChange({ ...config, triggerModel: event.target.value })
+            }}
+            placeholder={defaultTriggerModel}
+            type="text"
+            value={config.triggerModel}
+          />
+          <span className="settings-hint">
+            Model that answers the trigger prompt. The default is the provider&apos;s smallest and cheapest model.
+          </span>
+        </label>
+        <span className="settings-hint">The trigger button runs: {triggerCommand}</span>
+      </fieldset>
     </>
   )
 }

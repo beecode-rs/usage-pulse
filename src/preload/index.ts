@@ -14,6 +14,7 @@ import {
 } from '#src/shared/business/model/schedule-trigger-model'
 import { type SessionSnapshot, type SessionsUpdateListener } from '#src/shared/business/model/session-model'
 import { type SettingsModel } from '#src/shared/business/model/settings-model'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import {
   type UpdateDownloadProgress,
   type UpdateDownloadProgressListener,
@@ -179,6 +180,9 @@ const usageApi: UsageApiClient = {
   },
   testSshHost: (params: { url: string }): Promise<void> => {
     return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_TEST_SSH_HOST, params)
+  },
+  triggerTracker: (params: { trackerId: string }): Promise<TrackerTriggerResult | undefined> => {
+    return ipcRenderer.invoke(IpcChannelMapper.USAGE_TRIGGER_TRACKER, params)
   },
 }
 

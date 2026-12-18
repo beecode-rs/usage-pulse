@@ -12,7 +12,9 @@ import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { type SessionSnapshot } from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 import { errorUtil } from '#src/shared/util/error-util'
 
 export const DashboardPage = (props: {
@@ -27,6 +29,9 @@ export const DashboardPage = (props: {
   const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
+  const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
+    Record<string, TrackerTriggerResult | undefined>
+  >({})
   const [focusErrorMessage, setFocusErrorMessage] = useState('')
   const [sessionsErrorMessage, setSessionsErrorMessage] = useState('')
 
@@ -68,6 +73,19 @@ export const DashboardPage = (props: {
         })
       })
     }
+  }
+
+  const triggerTracker = async (params: { trackerId: string }): Promise<void> => {
+    const { trackerId } = params
+    setTriggerResultByTrackerId((currentResults) => {
+      return { ...currentResults, [trackerId]: undefined }
+    })
+
+    const triggerResult = await usageClientService.triggerTracker({ trackerId })
+
+    setTriggerResultByTrackerId((currentResults) => {
+      return { ...currentResults, [trackerId]: triggerResult }
+    })
   }
 
   const loadSessionsSnapshot = async (): Promise<void> => {
@@ -173,12 +191,22 @@ export const DashboardPage = (props: {
               isRefreshing={
                 refreshingTrackerIds.includes(providerSnapshot.trackerId) || (providerSnapshot.isRefreshing ?? false)
               }
+              isTriggering={providerSnapshot.isTriggering ?? false}
               key={providerSnapshot.trackerId}
               onRefresh={() => {
                 void refreshTracker({ trackerId: providerSnapshot.trackerId })
               }}
+              onTrigger={() => {
+                void triggerTracker({ trackerId: providerSnapshot.trackerId })
+              }}
               providerSnapshot={providerSnapshot}
-              refreshIntervalMs={trackerConfig?.refreshIntervalMs ?? providerSnapshot.refreshIntervalMs}
+              refreshIntervalMs={providerSnapshot.refreshIntervalMs}
+              triggerCommand={
+                trackerConfig === undefined
+                  ? ''
+                  : new TrackerTriggerService().resolveCommand({ tracker: trackerConfig })
+              }
+              triggerResult={triggerResultByTrackerId[providerSnapshot.trackerId]}
             />
           )
         })}

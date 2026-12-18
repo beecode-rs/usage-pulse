@@ -12,6 +12,8 @@ Any number of provider trackers — Claude, z.ai, or several of each — each wi
 
 Every card shows the 5-hour window (utilization % plus a bar counting down to the reset) and the long window: weekly for Claude, MCP quota with consumed counts (e.g. `26 / 1000`) for z.ai, along with a Live badge and a pause button. The footer tracks the last poll time and interval.
 
+Next to the refresh button, every card carries a trigger button (the lightning icon). It sends the tracker's tiny trigger prompt through the `claude` CLI to open a fresh 5-hour window right now: the same idea as a scheduled trigger (see [Scheduling](#scheduling)), fired by hand whenever you want the window to start. The prompt and the model it runs on live in the card's gear settings under **Trigger**. They are prefilled per provider with `what is your name, only name` on the smallest and cheapest model (`haiku` for Claude, `glm-5.3-flash` for z.ai) and the dialog shows the exact command the button runs. The icon pulses while the prompt runs, flashes green when it exits cleanly (the tracker is polled right after, so the new window shows at once), and a failed run prints the exit code and the command's output on the card. The command runs with whichever account your `claude` CLI is logged in with.
+
 Tokens stay on your machine: they are stored only in `usage-pulse-settings.json` inside the app's userData folder and are sent exclusively to the provider their tracker belongs to. For how trackers are stored, the endpoints each provider polls, and how to get a token for each provider, see [trackers.md](trackers.md).
 
 ## Active sessions
@@ -26,7 +28,7 @@ OpenCode sessions appear alongside the Claude Code ones, locally and from SSH ho
 
 <img src="../screenshots/dashboard.png" height="480" alt="Dashboard screen" />
 
-The landing screen is a combined at-a-glance view: one compact usage card per tracker across the top (5-hour window utilization and time until reset), then a row per running session with its status, project folder, context tokens, model, branch, and last activity. Each usage card carries a refresh button that polls its tracker right away, plus a thin progress bar along the bottom border that fills up until the next automatic poll (hidden while the tracker is paused). Click a row to focus that session's terminal window.
+The landing screen is a combined at-a-glance view: one compact usage card per tracker across the top (5-hour window utilization and time until reset), then a row per running session with its status, project folder, context tokens, model, branch, and last activity. Each usage card carries a refresh button that polls its tracker right away and a trigger button that sends the tracker's trigger prompt, plus a thin progress bar along the bottom border that fills up until the next automatic poll (hidden while the tracker is paused). Click a row to focus that session's terminal window.
 
 ## Scheduling
 

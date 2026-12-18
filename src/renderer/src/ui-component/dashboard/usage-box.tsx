@@ -8,6 +8,7 @@ import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-serv
 import { DashboardRefreshProgressBar } from '#src/renderer/src/ui-component/dashboard/refresh-progress-bar'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
 import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
+import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { constant } from '#src/renderer/src/util/constant'
 import { dateUtil } from '#src/renderer/src/util/date-util'
@@ -15,7 +16,9 @@ import { UsagePaceUtil } from '#src/renderer/src/util/usage-pace-util'
 import { usageResetUtil } from '#src/renderer/src/util/usage-reset-util'
 import { usageWindowUtil } from '#src/renderer/src/util/usage-window-util'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot } from '#src/shared/business/model/usage-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 
 const resolveStatusMessage = (params: { providerSnapshot: ProviderSnapshot }): string => {
   const { providerSnapshot } = params
@@ -45,11 +48,25 @@ const resolveStatusMessage = (params: { providerSnapshot: ProviderSnapshot }): s
 export const DashboardUsageBox = (props: {
   isAutoRefreshPaused: boolean
   isRefreshing: boolean
+  isTriggering: boolean
   onRefresh: () => void
+  onTrigger: () => void
   providerSnapshot: ProviderSnapshot
   refreshIntervalMs?: number
+  triggerCommand: string
+  triggerResult?: TrackerTriggerResult
 }): ReactElement => {
-  const { isAutoRefreshPaused, isRefreshing, onRefresh, providerSnapshot, refreshIntervalMs } = props
+  const {
+    isAutoRefreshPaused,
+    isRefreshing,
+    isTriggering,
+    onRefresh,
+    onTrigger,
+    providerSnapshot,
+    refreshIntervalMs,
+    triggerCommand,
+    triggerResult,
+  } = props
   const [now, setNow] = useState((): number => {
     return Date.now()
   })
@@ -65,6 +82,10 @@ export const DashboardUsageBox = (props: {
   }, [])
 
   const fiveHourWindow = (providerSnapshot.usage ?? [])[0]
+  const trackerTriggerService = new TrackerTriggerService()
+  const isTriggerOk = trackerTriggerService.isOk({ triggerResult })
+  const triggerErrorMessage =
+    triggerResult === undefined || isTriggerOk ? '' : trackerTriggerService.resolveErrorMessage({ triggerResult })
   const zaiPeakService = new ZaiPeakService()
   const peakInfo = zaiPeakService.resolvePeakInfo({ nowMs: now, providerId: providerSnapshot.providerId })
   const peakRemainingPercent = zaiPeakService.resolvePeakRemainingPercent({
@@ -257,9 +278,23 @@ export const DashboardUsageBox = (props: {
         </div>
         <div className="dashboard-usage-box-header-actions">
           {fiveHourWindow !== undefined && <span className="dashboard-usage-box-window">{fiveHourWindow.label}</span>}
+          <UsageDashboardTriggerButton
+            command={triggerCommand}
+            isOk={isTriggerOk}
+            isTriggering={isTriggering}
+            onClick={onTrigger}
+          />
           <UsageDashboardRefreshButton isRefreshing={isRefreshing} label={refreshButtonLabel} onClick={onRefresh} />
         </div>
       </header>
+      {triggerErrorMessage !== '' && (
+        <p
+          className="dashboard-usage-box-message provider-card-message-error provider-card-trigger-error"
+          title={triggerErrorMessage}
+        >
+          {triggerErrorMessage}
+        </p>
+      )}
       {renderBody()}
       <DashboardRefreshProgressBar
         ariaLabel={`${providerSnapshot.trackerName} time until next auto-refresh`}

@@ -47,6 +47,7 @@ The titles link to each feature's section in [resource/docs/features.md](resourc
 ## Features
 
 - **Usage limits** — continuously pings your coding-plan providers and shows how much of your limits you have consumed: the 5-hour window as a ring, the longer window (weekly for Claude, monthly for z.ai) as a bar.
+- **Manual trigger**: a button on each usage card sends a tiny prompt to open a fresh 5-hour window right now, with the prompt and model editable per tracker.
 - **Active sessions** — lists your running Claude Code and OpenCode sessions, local and on remote SSH hosts, with their project folder and transcript stats, so you can see what every window is up to at a glance.
 - **Session focus** — clicking a session's card focuses that session's terminal window (macOS, Linux X11).
 - **Overview dashboard** — a combined light view of usage and sessions as the landing screen, with click-to-focus session rows.

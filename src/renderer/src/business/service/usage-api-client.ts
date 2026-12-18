@@ -7,6 +7,7 @@ import type {
 } from '#src/shared/business/model/schedule-trigger-model'
 import type { SessionSnapshot, SessionsUpdateListener } from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type {
   UpdateDownloadProgressListener,
   UpdateDownloadResult,
@@ -47,4 +48,5 @@ export type UsageApiClient = {
   setTriggerEnabled: (params: { isEnabled: boolean; triggerId: string }) => Promise<SettingsModel>
   setTrackerPaused: (params: { isAutoRefreshPaused: boolean; trackerId: string }) => Promise<SettingsModel>
   testSshHost: (params: { url: string }) => Promise<void>
+  triggerTracker: (params: { trackerId: string }) => Promise<TrackerTriggerResult | undefined>
 }

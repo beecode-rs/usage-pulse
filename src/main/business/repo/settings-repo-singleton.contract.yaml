@@ -26,9 +26,11 @@
 # Sanitize: trackers - the providerId discriminated union decides survival
 # first: an unknown or missing providerId drops the whole item. A minimal
 # claude tracker gets every default (name Claude, empty token, MANUAL source,
-# 15 minute refresh, the default CLI token refresh command). Invalid field
+# 10 minute work hours and 20 minute off hours refresh, 10:00 to 18:00 work
+# hours, the default CLI token refresh command). Invalid field
 # values fall back per-field (catch defaults) while valid siblings survive.
-# The zai variant strips accessTokenSource entirely.
+# The single refresh interval of an earlier version becomes the work hours
+# interval. The zai variant strips accessTokenSource entirely.
 #
 # Sanitize: triggers - command trims and must survive non-empty; days keeps
 # only weekday names, dedupes and re-orders into the canonical
@@ -259,14 +261,20 @@ methods:
                   isAccessTokenRefreshEnabled: false
                   isAutoRefreshPaused: false
                   name: Claude
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: claude
-                  refreshIntervalMs: 900000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 600000
+                  workHoursStartMs: 36000000
                 - accessToken: second
                   id: tracker-dup
                   isAutoRefreshPaused: true
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers:
                 - command: backup
                   createdAt: 1700000000000
@@ -310,14 +318,20 @@ methods:
               isAccessTokenRefreshEnabled: false
               isAutoRefreshPaused: false
               name: Claude
+              offHoursRefreshIntervalMs: 1200000
               providerId: claude
-              refreshIntervalMs: 900000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
             - accessToken: second
               id: generated-id-2
               isAutoRefreshPaused: true
               name: GLM
+              offHoursRefreshIntervalMs: 1200000
               providerId: zai
-              refreshIntervalMs: 60000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 60000
+              workHoursStartMs: 36000000
           triggers:
             - command: backup
               createdAt: 1700000000000
@@ -549,8 +563,9 @@ methods:
           triggers: []
           waitingSoundId: chime
       # A minimal claude tracker fills in every default: empty token, MANUAL source,
-      # generated id, not paused, catalog name, the 15 minute catalog refresh interval and
-      # the default CLI token refresh command.
+      # generated id, not paused, catalog name, the catalog 10 minute work hours and
+      # 20 minute off hours refresh intervals, the 10:00 to 18:00 work hours, the
+      # default CLI token refresh command, and the default trigger prompt and model.
       - params:
           - rawSettings:
               trackers:
@@ -574,8 +589,13 @@ methods:
               isAccessTokenRefreshEnabled: false
               isAutoRefreshPaused: false
               name: 'Claude'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'claude'
-              refreshIntervalMs: 900000
+              triggerModel: haiku
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
           triggers: []
           waitingSoundId: chime
       # The providerId discriminant decides survival: an unknown providerId, a missing
@@ -604,20 +624,27 @@ methods:
       # Invalid tracker field values fall back per-field: a non-string token becomes
       # empty, an unknown source becomes MANUAL, a whitespace-only refresh command
       # becomes the default command, a blank id regenerates, a non-boolean pause flag
-      # becomes false, a blank name becomes the catalog default and a too small refresh
-      # clamps up to the one minute minimum.
+      # becomes false, a blank name becomes the catalog default, too small refresh
+      # intervals clamp up to the one minute minimum, work hours bounds clamp into the
+      # day (a negative start becomes 00:00, an end past 23:59 becomes 23:59), and a
+      # blank trigger model or a non-string trigger prompt becomes the provider default.
       - params:
           - rawSettings:
               trackers:
-                - providerId: 'claude'
-                  accessToken: 42
+                - accessToken: 42
                   accessTokenRefreshCommand: '   '
                   accessTokenSource: 'cli'
                   id: ''
                   isAccessTokenRefreshEnabled: 'yes'
                   isAutoRefreshPaused: 'yes'
                   name: ''
-                  refreshIntervalMs: 1
+                  offHoursRefreshIntervalMs: 1
+                  providerId: 'claude'
+                  triggerModel: '   '
+                  triggerPrompt: 42
+                  workHoursEndMs: 99999999
+                  workHoursRefreshIntervalMs: 1
+                  workHoursStartMs: -5
         result:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
@@ -637,8 +664,88 @@ methods:
               isAccessTokenRefreshEnabled: false
               isAutoRefreshPaused: false
               name: 'Claude'
+              offHoursRefreshIntervalMs: 60000
               providerId: 'claude'
-              refreshIntervalMs: 60000
+              triggerModel: haiku
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 86340000
+              workHoursRefreshIntervalMs: 60000
+              workHoursStartMs: 0
+          triggers: []
+          waitingSoundId: chime
+      # A tracker saved by an earlier version carries a single refresh interval: it
+      # becomes the work hours interval, the off hours interval starts at its 20 minute
+      # default, the work hours start at their 10:00 to 18:00 default, and the old key
+      # is dropped.
+      - params:
+          - rawSettings:
+              trackers:
+                - accessToken: 'tok'
+                  id: 'legacy-1'
+                  isAutoRefreshPaused: false
+                  name: 'Legacy'
+                  providerId: 'zai'
+                  refreshIntervalMs: 900000
+        result:
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers:
+            - accessToken: 'tok'
+              id: 'legacy-1'
+              isAutoRefreshPaused: false
+              name: 'Legacy'
+              offHoursRefreshIntervalMs: 1200000
+              providerId: 'zai'
+              triggerModel: glm-5.3-flash
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 900000
+              workHoursStartMs: 36000000
+          triggers: []
+          waitingSoundId: chime
+      # A tracker that carries both the old interval and a work hours interval keeps
+      # the work hours interval: the old key never overrides a value it can see.
+      - params:
+          - rawSettings:
+              trackers:
+                - accessToken: 'tok'
+                  id: 'legacy-2'
+                  isAutoRefreshPaused: false
+                  name: 'Legacy'
+                  providerId: 'zai'
+                  refreshIntervalMs: 900000
+                  workHoursRefreshIntervalMs: 300000
+        result:
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers:
+            - accessToken: 'tok'
+              id: 'legacy-2'
+              isAutoRefreshPaused: false
+              name: 'Legacy'
+              offHoursRefreshIntervalMs: 1200000
+              providerId: 'zai'
+              triggerModel: glm-5.3-flash
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
           triggers: []
           waitingSoundId: chime
       # A fully valid zai tracker survives verbatim and the unknown accessTokenSource
@@ -646,13 +753,18 @@ methods:
       - params:
           - rawSettings:
               trackers:
-                - providerId: 'zai'
-                  accessToken: 'zai-token'
+                - accessToken: 'zai-token'
                   accessTokenSource: 'SYSTEM'
                   id: 'zai-1'
                   isAutoRefreshPaused: true
                   name: 'GLM'
-                  refreshIntervalMs: 60000
+                  offHoursRefreshIntervalMs: 1200000
+                  providerId: 'zai'
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
         result:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
@@ -669,8 +781,13 @@ methods:
               id: 'zai-1'
               isAutoRefreshPaused: true
               name: 'GLM'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'zai'
-              refreshIntervalMs: 60000
+              triggerModel: glm-5.3-flash
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 60000
+              workHoursStartMs: 36000000
           triggers: []
           waitingSoundId: chime
       # A fully valid trigger canonicalizes: command and name trim, days keep weekday
@@ -869,14 +986,24 @@ methods:
               isAccessTokenRefreshEnabled: false
               isAutoRefreshPaused: false
               name: 'Claude'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'claude'
-              refreshIntervalMs: 900000
+              triggerModel: haiku
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
             - accessToken: 'second'
               id: 'generated-id-1'
               isAutoRefreshPaused: false
               name: 'z.ai'
+              offHoursRefreshIntervalMs: 1200000
               providerId: 'zai'
-              refreshIntervalMs: 900000
+              triggerModel: glm-5.3-flash
+              triggerPrompt: what is your name, only name
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 600000
+              workHoursStartMs: 36000000
           triggers: []
           waitingSoundId: chime
       # Duplicate trigger ids: the first trigger keeps the shared id, the second gets
@@ -1169,8 +1296,11 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: true
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
                 - name: Bad
                   providerId: openai
               triggers: []
@@ -1208,14 +1338,24 @@ methods:
                   isAccessTokenRefreshEnabled: false
                   isAutoRefreshPaused: false
                   name: Claude
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: claude
-                  refreshIntervalMs: 900000
+                  triggerModel: haiku
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 600000
+                  workHoursStartMs: 36000000
                 - accessToken: second
                   id: tracker-dup
                   isAutoRefreshPaused: true
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers:
                 - command: backup
                   createdAt: 1700000000000
@@ -1260,14 +1400,24 @@ methods:
                 isAccessTokenRefreshEnabled: false
                 isAutoRefreshPaused: false
                 name: Claude
+                offHoursRefreshIntervalMs: 1200000
                 providerId: claude
-                refreshIntervalMs: 900000
+                triggerModel: haiku
+                triggerPrompt: what is your name, only name
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 600000
+                workHoursStartMs: 36000000
               - accessToken: second
                 id: generated-id-2
                 isAutoRefreshPaused: true
                 name: GLM
+                offHoursRefreshIntervalMs: 1200000
                 providerId: zai
-                refreshIntervalMs: 60000
+                triggerModel: glm-5.3-flash
+                triggerPrompt: what is your name, only name
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 60000
+                workHoursStartMs: 36000000
             triggers:
               - command: backup
                 createdAt: 1700000000000

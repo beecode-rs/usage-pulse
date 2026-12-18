@@ -8,7 +8,6 @@ import { sessionFinishedPulseService } from '#src/renderer/src/business/service/
 import { SessionSoundService } from '#src/renderer/src/business/service/session-sound-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
-import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { AboutPage } from '#src/renderer/src/ui-component/about/page'
 import { AppShellFooter } from '#src/renderer/src/ui-component/app-shell/footer'
 import '#src/renderer/src/ui-component/app-shell/app-shell.css'
@@ -411,19 +410,12 @@ export const AppShell = (): ReactElement => {
 
   const finishedPulseMs = settings?.sessionFinishedPulseMs ?? sharedConstant.sessionFinishedPulse.defaultMs
   const menuStatusService = new MenuStatusService()
-  const refreshIntervalMsByTrackerId = new UsageStalenessService().resolveRefreshIntervalMsByTrackerId({
-    trackers: settings?.trackers ?? [],
-  })
   const peakStatusDot = menuStatusService.resolvePeakStatusDot({ now: nowMs, snapshot: usageSnapshot })
   const sessionsStatusDot = menuStatusService.resolveSessionsStatusDot({
     hasLoadError: sessionsErrorMessage !== '',
     snapshot: sessionSnapshot,
   })
-  const staleStatusDot = menuStatusService.resolveStaleStatusDot({
-    now: nowMs,
-    refreshIntervalMsByTrackerId,
-    snapshot: usageSnapshot,
-  })
+  const staleStatusDot = menuStatusService.resolveStaleStatusDot({ now: nowMs, snapshot: usageSnapshot })
   const usageActivityStatusDot = menuStatusService.resolveCombinedStatusDot({
     dots: [
       menuStatusService.resolveUsageActivityStatusDot({ now: nowMs, snapshot: usageSnapshot }),

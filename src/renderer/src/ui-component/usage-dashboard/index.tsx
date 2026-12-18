@@ -8,7 +8,9 @@ import { UsageDashboardProviderUsageCard } from '#src/renderer/src/ui-component/
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { constant } from '#src/renderer/src/util/constant'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 
 export const UsageDashboard = (): ReactElement => {
   const [snapshot, setSnapshot] = useState<UsageSnapshot | undefined>(undefined)
@@ -19,6 +21,9 @@ export const UsageDashboard = (): ReactElement => {
   })
   const [openTrackerId, setOpenTrackerId] = useState<string | undefined>(undefined)
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
+  const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
+    Record<string, TrackerTriggerResult | undefined>
+  >({})
 
   const loadSettings = async (): Promise<void> => {
     const loadedSettings = await usageClientService.getSettings()
@@ -59,6 +64,19 @@ export const UsageDashboard = (): ReactElement => {
     })
 
     setSettings(nextSettings)
+  }
+
+  const triggerTracker = async (params: { trackerId: string }): Promise<void> => {
+    const { trackerId } = params
+    setTriggerResultByTrackerId((currentResults) => {
+      return { ...currentResults, [trackerId]: undefined }
+    })
+
+    const triggerResult = await usageClientService.triggerTracker({ trackerId })
+
+    setTriggerResultByTrackerId((currentResults) => {
+      return { ...currentResults, [trackerId]: triggerResult }
+    })
   }
 
   useEffect(() => {
@@ -129,6 +147,7 @@ export const UsageDashboard = (): ReactElement => {
             <UsageDashboardProviderUsageCard
               key={providerSnapshot.trackerId}
               isAutoRefreshPaused={trackerConfig?.isAutoRefreshPaused ?? false}
+              isTriggering={providerSnapshot.isTriggering ?? false}
               nowMs={nowMs}
               onOpenSettings={() => {
                 setOpenTrackerId(providerSnapshot.trackerId)
@@ -142,8 +161,18 @@ export const UsageDashboard = (): ReactElement => {
                   trackerId: providerSnapshot.trackerId,
                 })
               }}
+              onTrigger={() => {
+                void triggerTracker({ trackerId: providerSnapshot.trackerId })
+              }}
               providerSnapshot={providerSnapshot}
-              refreshIntervalMs={trackerConfig?.refreshIntervalMs}
+              refreshIntervalMs={providerSnapshot.refreshIntervalMs}
+              trackerConfig={trackerConfig}
+              triggerCommand={
+                trackerConfig === undefined
+                  ? ''
+                  : new TrackerTriggerService().resolveCommand({ tracker: trackerConfig })
+              }
+              triggerResult={triggerResultByTrackerId[providerSnapshot.trackerId]}
               isRefreshing={
                 refreshingTrackerIds.includes(providerSnapshot.trackerId) || (providerSnapshot.isRefreshing ?? false)
               }

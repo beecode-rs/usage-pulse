@@ -4,6 +4,8 @@ The dashboard starts empty. **+ Add** in the header opens a dialog that first as
 
 Each tracker is stored in `settings.trackers` as an `TrackerConfig` (a discriminated union on `providerId`) with a unique `id` that also keys the usage snapshots. Settings saved in the old flat shape (one Claude + one z.ai token) are migrated automatically on first launch.
 
+Every tracker also carries the two fields behind the card's trigger button: `triggerPrompt` and `triggerModel`. They default per provider (from `constant.trackerTrigger.defaultsByProviderId` in `src/shared/util/constant.ts`) to `what is your name, only name` on the provider's smallest model, and a settings file that predates them is filled in with those defaults on the next launch. The button turns the pair into one shell command through `TrackerTriggerService` (`src/shared/business/service/tracker-trigger-service.ts`), which fills the provider's `commandTemplate` and quotes both values as single shell words.
+
 The app uses the **strategy pattern** (`src/main/business/service/usage-provider/`). Providers are stateless and held in a `Record<ProviderId, UsageProvider>` registry; the poll service resolves the provider per tracker and passes that tracker's token on every `fetchUsage` call:
 
 | Provider | Endpoint | 5-hour window | Long window |

@@ -1,4 +1,3 @@
-import type { TrackerConfig } from '#src/shared/business/model/settings-model'
 import type { ProviderSnapshot } from '#src/shared/business/model/usage-model'
 
 export class UsageStalenessService {
@@ -10,15 +9,5 @@ export class UsageStalenessService {
     }
 
     return nowMs - providerSnapshot.fetchedAt > refreshIntervalMs
-  }
-
-  resolveRefreshIntervalMsByTrackerId(params: { trackers: TrackerConfig[] }): Record<string, number> {
-    const { trackers } = params
-
-    return Object.fromEntries(
-      trackers.map((tracker) => {
-        return [tracker.id, tracker.refreshIntervalMs]
-      }),
-    )
   }
 }

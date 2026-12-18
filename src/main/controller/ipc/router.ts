@@ -52,6 +52,7 @@ export const ipcRouter = {
     ipcMain.handle(IpcChannelMapper.USAGE_REFRESH, ipcUsage.refresh)
     ipcMain.handle(IpcChannelMapper.USAGE_REFRESH_TRACKER, ipcUsage.refreshTracker)
     ipcMain.handle(IpcChannelMapper.USAGE_SET_TRACKER_PAUSED, ipcUsage.setTrackerPaused)
+    ipcMain.handle(IpcChannelMapper.USAGE_TRIGGER_TRACKER, ipcUsage.triggerTracker)
   },
 
   unregister(): void {
@@ -95,5 +96,6 @@ export const ipcRouter = {
     ipcMain.removeHandler(IpcChannelMapper.USAGE_REFRESH)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_REFRESH_TRACKER)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_SET_TRACKER_PAUSED)
+    ipcMain.removeHandler(IpcChannelMapper.USAGE_TRIGGER_TRACKER)
   },
 }

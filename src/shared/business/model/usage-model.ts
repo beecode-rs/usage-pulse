@@ -16,6 +16,7 @@ export type ProviderSnapshot = {
   fetchedAt?: number
   isAutoRefreshPaused?: boolean
   isRefreshing?: boolean
+  isTriggering?: boolean
   nextRefreshAt?: number
   providerId: ProviderIdMapper
   refreshIntervalMs?: number

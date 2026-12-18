@@ -492,6 +492,64 @@ body {
   }
 }
 
+.provider-card-trigger {
+  align-items: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 4px;
+}
+
+.provider-card-trigger:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-primary);
+}
+
+.provider-card-trigger:disabled {
+  color: var(--meter-accent);
+  cursor: default;
+}
+
+.provider-card-trigger.is-triggering svg {
+  animation: provider-card-trigger-pulse 1s ease-in-out infinite;
+}
+
+.provider-card-trigger.is-ok svg {
+  animation: provider-card-trigger-ok 2s ease-out;
+}
+
+.provider-card-trigger-error {
+  display: -webkit-box;
+  font-size: 13px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+@keyframes provider-card-trigger-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes provider-card-trigger-ok {
+  from {
+    color: var(--meter-good);
+  }
+
+  to {
+    color: var(--ink-muted);
+  }
+}
+
 .provider-card-pause {
   align-items: center;
   background: transparent;

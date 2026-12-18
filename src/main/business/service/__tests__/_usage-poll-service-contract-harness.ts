@@ -11,6 +11,7 @@ import { type ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-a
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
 import { SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot, type UsageWindow } from '#src/shared/business/model/usage-model'
 import { constant } from '#src/shared/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
@@ -99,6 +100,24 @@ class TokenRefreshProbeService extends _UsagePollService {
   }
 }
 
+class TriggerProbeUsagePollService extends ProbeUsagePollService {
+  readonly triggerCommands: string[] = []
+  triggerExitCode = 0
+  triggerIsTimedOut = false
+
+  protected override _runTriggerCommand(params: { command: string }): Promise<TrackerTriggerResult> {
+    const { command } = params
+    this.triggerCommands.push(command)
+
+    return Promise.resolve({
+      durationMs: 0,
+      exitCode: this.triggerExitCode,
+      isTimedOut: this.triggerIsTimedOut,
+      output: '',
+    })
+  }
+}
+
 const resolveClaudeTracker = (params: {
   accessTokenRefreshCommand: string
   accessTokenSource: ClaudeAccessTokenSource
@@ -114,8 +133,13 @@ const resolveClaudeTracker = (params: {
     isAccessTokenRefreshEnabled,
     isAutoRefreshPaused: false,
     name: 'Scenario Claude',
+    offHoursRefreshIntervalMs: 60_000,
     providerId: ProviderIdMapper.CLAUDE,
-    refreshIntervalMs: 60_000,
+    triggerModel: 'haiku',
+    triggerPrompt: 'what is your name, only name',
+    workHoursEndMs: constant.trackerWorkHours.default.endMs,
+    workHoursRefreshIntervalMs: 60_000,
+    workHoursStartMs: constant.trackerWorkHours.default.startMs,
   }
 }
 
@@ -132,8 +156,13 @@ const resolveScenarioSettings = (params: { intervalMs: number }): SettingsModel 
           id: 'scenario-tracker',
           isAutoRefreshPaused: false,
           name: 'Scenario Tracker',
+          offHoursRefreshIntervalMs: intervalMs,
           providerId: ProviderIdMapper.ZAI,
-          refreshIntervalMs: intervalMs,
+          triggerModel: 'glm-5.3-flash',
+          triggerPrompt: 'what is your name, only name',
+          workHoursEndMs: constant.trackerWorkHours.default.endMs,
+          workHoursRefreshIntervalMs: intervalMs,
+          workHoursStartMs: constant.trackerWorkHours.default.startMs,
         },
       ],
     },
@@ -166,6 +195,54 @@ const flushAsyncWork = async (): Promise<void> => {
 const advanceScenarioMs = async (params: { ms: number }): Promise<void> => {
   const { ms } = params
   await vi.advanceTimersByTimeAsync(ms)
+}
+
+const resolveLocalTimeAtMs = (params: { hour: number; minute?: number }): number => {
+  const { hour, minute = 0 } = params
+
+  return new Date(2026, 0, 5, hour, minute, 0).getTime()
+}
+
+const resolveWorkHoursScenarioSettings = (params: {
+  offHoursIntervalMs: number
+  workHoursIntervalMs: number
+}): SettingsModel => {
+  const { offHoursIntervalMs, workHoursIntervalMs } = params
+  const settings = resolveScenarioSettings({ intervalMs: workHoursIntervalMs })
+
+  return new SettingsModel({
+    settings: {
+      ...settings,
+      trackers: settings.trackers.map((tracker) => {
+        return { ...tracker, offHoursRefreshIntervalMs: offHoursIntervalMs }
+      }),
+    },
+  })
+}
+
+const resolvePollCheckpoint = (params: {
+  service: ProbeUsagePollService
+}): { pollCount: number; refreshIntervalMs: number | undefined } => {
+  const { service } = params
+
+  return {
+    pollCount: service.readPollCount(),
+    refreshIntervalMs: service.getSnapshot().providers[0]?.refreshIntervalMs,
+  }
+}
+
+class SeededSnapshotUsagePollService extends ProbeUsagePollService {
+  seedSnapshot(params: { fetchedAt: number }): void {
+    const { fetchedAt } = params
+    this._snapshotByTrackerId.set('scenario-tracker', {
+      fetchedAt,
+      providerId: ProviderIdMapper.ZAI,
+      status: UsageActivityStatus.OK,
+      trackerId: 'scenario-tracker',
+      trackerName: 'Scenario Tracker',
+      usage: [],
+    })
+  }
 }
 
 export const usagePollServiceContractHarness = {
@@ -204,6 +281,43 @@ export const usagePollServiceContractHarness = {
       lastAccessToken: provider.lastAccessToken,
       outcomeErrorMessage: outcome.outcomeErrorMessage,
       refreshCommandUsed: service.refreshCommandUsed,
+    }
+  },
+
+  async refreshIntervalByWorkHoursCheckpoints(params: {
+    offHoursIntervalMs: number
+    workHoursIntervalMs: number
+  }): Promise<{ pollCount: number; refreshIntervalMs: number | undefined }[]> {
+    const { offHoursIntervalMs, workHoursIntervalMs } = params
+    const settings = resolveWorkHoursScenarioSettings({ offHoursIntervalMs, workHoursIntervalMs })
+    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+    vi.useFakeTimers()
+    vi.setSystemTime(resolveLocalTimeAtMs({ hour: 12 }))
+    const service = new SeededSnapshotUsagePollService()
+
+    try {
+      settings.isMobileServerEnabled = true
+      await service.start()
+      const checkpoints = [resolvePollCheckpoint({ service })]
+
+      await advanceScenarioMs({ ms: workHoursIntervalMs * 2 })
+      checkpoints.push(resolvePollCheckpoint({ service }))
+
+      vi.setSystemTime(resolveLocalTimeAtMs({ hour: 20 }))
+      await service.refreshTracker({ trackerId: 'scenario-tracker' })
+      checkpoints.push(resolvePollCheckpoint({ service }))
+
+      await advanceScenarioMs({ ms: offHoursIntervalMs / 2 })
+      checkpoints.push(resolvePollCheckpoint({ service }))
+
+      await advanceScenarioMs({ ms: offHoursIntervalMs / 2 })
+      checkpoints.push(resolvePollCheckpoint({ service }))
+
+      return checkpoints
+    } finally {
+      service.stop()
+      fetchSpy.mockRestore()
+      vi.useRealTimers()
     }
   },
 
@@ -252,6 +366,47 @@ export const usagePollServiceContractHarness = {
       return emitted
     } finally {
       subscription.unsubscribe()
+      service.stop()
+      fetchSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  },
+
+  async resumeDelayByWorkHoursPollCounts(params: {
+    offHoursIntervalMs: number
+    workHoursIntervalMs: number
+  }): Promise<number[]> {
+    const { offHoursIntervalMs, workHoursIntervalMs } = params
+    const settings = resolveWorkHoursScenarioSettings({ offHoursIntervalMs, workHoursIntervalMs })
+    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+    const cycleStartedAt = resolveLocalTimeAtMs({ hour: 17, minute: 45 })
+    vi.useFakeTimers()
+    vi.setSystemTime(cycleStartedAt + workHoursIntervalMs / 2)
+    const service = new SeededSnapshotUsagePollService()
+    service.seedSnapshot({ fetchedAt: cycleStartedAt })
+
+    try {
+      settings.isMobileServerEnabled = true
+      await service.start()
+      const pollCounts = [service.readPollCount()]
+
+      await advanceScenarioMs({ ms: workHoursIntervalMs / 2 - 60_000 })
+      pollCounts.push(service.readPollCount())
+
+      await advanceScenarioMs({ ms: 60_000 })
+      pollCounts.push(service.readPollCount())
+
+      await advanceScenarioMs({ ms: workHoursIntervalMs })
+      pollCounts.push(service.readPollCount())
+
+      await advanceScenarioMs({ ms: workHoursIntervalMs })
+      pollCounts.push(service.readPollCount())
+
+      await advanceScenarioMs({ ms: workHoursIntervalMs })
+      pollCounts.push(service.readPollCount())
+
+      return pollCounts
+    } finally {
       service.stop()
       fetchSpy.mockRestore()
       vi.useRealTimers()
@@ -312,6 +467,54 @@ export const usagePollServiceContractHarness = {
         ]
       },
     })
+  },
+
+  async triggerTrackerOutcome(params: { exitCode: number; isTimedOut: boolean; trackerId: string }): Promise<{
+    commandsRun: string[]
+    emittedIsTriggering: boolean[]
+    isFirstResultReturned: boolean
+    isSecondResultReturned: boolean
+    pollCount: number
+  }> {
+    const { exitCode, isTimedOut, trackerId } = params
+    const settings = resolveScenarioSettings({ intervalMs: 1000 })
+    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+    const service = new TriggerProbeUsagePollService()
+    service.triggerExitCode = exitCode
+    service.triggerIsTimedOut = isTimedOut
+    const emittedIsTriggering: boolean[] = []
+    const subscription = appEventBusSingleton().subscribe({
+      listener: (snapshot) => {
+        const provider = snapshot.providers[0]
+
+        if (provider === undefined) {
+          return
+        }
+
+        emittedIsTriggering.push(provider.isTriggering ?? false)
+      },
+      type: AppEventType.USAGE_SNAPSHOT,
+    })
+
+    try {
+      await service.start()
+      const [firstTriggerResult, secondTriggerResult] = await Promise.all([
+        service.triggerTracker({ trackerId }),
+        service.triggerTracker({ trackerId }),
+      ])
+
+      return {
+        commandsRun: service.triggerCommands,
+        emittedIsTriggering,
+        isFirstResultReturned: firstTriggerResult !== undefined,
+        isSecondResultReturned: secondTriggerResult !== undefined,
+        pollCount: service.readPollCount(),
+      }
+    } finally {
+      subscription.unsubscribe()
+      service.stop()
+      fetchSpy.mockRestore()
+    }
   },
 
   async windowVisibilityMatrixPollCounts(params: { intervalMs: number }): Promise<number[]> {

@@ -9,7 +9,12 @@ export type TrackerConfigBase = {
   id: string
   isAutoRefreshPaused: boolean
   name: string
-  refreshIntervalMs: number
+  offHoursRefreshIntervalMs: number
+  triggerModel: string
+  triggerPrompt: string
+  workHoursEndMs: number
+  workHoursRefreshIntervalMs: number
+  workHoursStartMs: number
 }
 
 export type ClaudeTrackerConfig = TrackerConfigBase & {

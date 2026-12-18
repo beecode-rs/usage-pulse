@@ -6,19 +6,20 @@
 # appSettingsSchema used for disk-read self-heal (covered through the settings
 # repo sanitize contract), the strict variant has zero .catch fallbacks: all 13
 # top-level fields are required, every tracker/trigger/ssh-host field is
-# required, bounded integers (mobileServerPort, refreshIntervalMs,
-# timeoutMs, sessionFinishedPulseMs, sessionsRefreshIntervalMs,
-# soundVolumePercent) must be whole numbers inside their range, and one bad
+# required, bounded integers (mobileServerPort, offHoursRefreshIntervalMs,
+# workHoursEndMs, workHoursRefreshIntervalMs, workHoursStartMs, timeoutMs,
+# sessionFinishedPulseMs, sessionsRefreshIntervalMs, soundVolumePercent) must
+# be whole numbers inside their range, and one bad
 # array entry rejects the WHOLE payload - the lenient schema would drop just
 # the bad entry and keep the rest.
 #
-# Acceptance still normalizes: names, commands and ssh host urls trim and must
-# survive non-empty ('' and whitespace-only reject, '  Claude  ' parses to
-# 'Claude'); trigger days keep weekday names deduped into the canonical
-# monday..sunday order; trigger times keep strict HH:mm values deduped and
-# sorted; unknown keys are stripped at every level, so a successful parse
-# yields exactly the 13 known top-level keys (plus the exact known item
-# shapes), never a key the persisted model does not define.
+# Acceptance still normalizes: names, commands, trigger prompts, trigger models
+# and ssh host urls trim and must survive non-empty ('' and whitespace-only
+# reject, '  Claude  ' parses to 'Claude'); trigger days keep weekday names
+# deduped into the canonical monday..sunday order; trigger times keep strict
+# HH:mm values deduped and sorted; unknown keys are stripped at every level, so
+# a successful parse yields exactly the 13 known top-level keys (plus the exact
+# known item shapes), never a key the persisted model does not define.
 #
 # The harness wraps safeParse and returns { data, success: true } with the
 # parsed value or { success: false } without error details, so terms pin the
@@ -75,8 +76,11 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: true
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
                 - name: Bad
                   providerId: openai
               triggers: []
@@ -102,8 +106,11 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: false
                   name: ''
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers: []
               waitingSoundId: chime
         result:
@@ -126,8 +133,71 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: false
                   name: '   '
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # --- rejections: trigger prompt and model are required ---
+      # An empty trigger prompt rejects the whole payload: the save path never
+      # silently swaps in the provider default.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers:
+                - accessToken: zai-token
+                  id: tracker-zai
+                  isAutoRefreshPaused: false
+                  name: GLM
+                  offHoursRefreshIntervalMs: 1200000
+                  providerId: zai
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: ''
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A whitespace-only trigger model trims to empty and rejects the same way.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers:
+                - accessToken: zai-token
+                  id: tracker-zai
+                  isAutoRefreshPaused: false
+                  name: GLM
+                  offHoursRefreshIntervalMs: 1200000
+                  providerId: zai
+                  triggerModel: '   '
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers: []
               waitingSoundId: chime
         result:
@@ -177,7 +247,7 @@ methods:
               waitingSoundId: chime
         result:
           success: false
-      # A tracker refresh interval below the one minute minimum rejects
+      # A work hours refresh interval below the one minute minimum rejects
       # instead of clamping up.
       - params:
           - rawSettings:
@@ -196,8 +266,100 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: false
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 1
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 1
+                  workHoursStartMs: 36000000
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # An off hours refresh interval above the sixty minute maximum rejects as well.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers:
+                - accessToken: zai-token
+                  id: tracker-zai
+                  isAutoRefreshPaused: false
+                  name: GLM
+                  offHoursRefreshIntervalMs: 3600001
+                  providerId: zai
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 600000
+                  workHoursStartMs: 36000000
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A work hours start past the last minute of the day (25:00) rejects: the save
+      # path never clamps a work hours window into place.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers:
+                - accessToken: zai-token
+                  id: tracker-zai
+                  isAutoRefreshPaused: false
+                  name: GLM
+                  offHoursRefreshIntervalMs: 1200000
+                  providerId: zai
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 600000
+                  workHoursStartMs: 90000000
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A tracker that still carries the single refresh interval of an earlier
+      # version and none of the work hours fields rejects: only the disk-read path
+      # migrates that shape.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers:
+                - accessToken: zai-token
+                  id: tracker-zai
+                  isAutoRefreshPaused: false
+                  name: GLM
+                  providerId: zai
+                  refreshIntervalMs: 60000
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
               triggers: []
               waitingSoundId: chime
         result:
@@ -221,8 +383,13 @@ methods:
                   id: tracker-zai
                   isAutoRefreshPaused: false
                   name: '  Claude  '
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers: []
               waitingSoundId: chime
         result:
@@ -242,18 +409,23 @@ methods:
                 id: tracker-zai
                 isAutoRefreshPaused: false
                 name: Claude
+                offHoursRefreshIntervalMs: 1200000
                 providerId: zai
-                refreshIntervalMs: 60000
+                triggerModel: glm-5.3-flash
+                triggerPrompt: what is your name, only name
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 60000
+                workHoursStartMs: 36000000
             triggers: []
             waitingSoundId: chime
           success: true
       # --- acceptance: full payload round-trip ---
       # A fully valid payload with trackers of both provider shapes, an ssh
       # host and a trigger parses to exactly the 13 known keys: unknown keys
-      # are stripped at the top level and inside items, names and the ssh url
-      # trim, and the duplicated, unordered days normalize into the canonical
-      # monday..sunday order. This parsed value is exactly what reaches
-      # saveExternal.
+      # are stripped at the top level and inside items, names, the ssh url and
+      # the trigger prompt trim, and the duplicated, unordered days normalize
+      # into the canonical monday..sunday order. This parsed value is exactly
+      # what reaches saveExternal.
       - params:
           - rawSettings:
               isMobileServerEnabled: true
@@ -279,14 +451,24 @@ methods:
                   isAutoRefreshPaused: false
                   junkKey: junk-value
                   name: '  Claude  '
+                  offHoursRefreshIntervalMs: 1800000
                   providerId: claude
-                  refreshIntervalMs: 900000
+                  triggerModel: haiku
+                  triggerPrompt: '  what is your name, only name  '
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 900000
+                  workHoursStartMs: 32400000
                 - accessToken: zai-token
                   id: tracker-zai
                   isAutoRefreshPaused: true
                   name: GLM
+                  offHoursRefreshIntervalMs: 1200000
                   providerId: zai
-                  refreshIntervalMs: 60000
+                  triggerModel: glm-5.3-flash
+                  triggerPrompt: what is your name, only name
+                  workHoursEndMs: 64800000
+                  workHoursRefreshIntervalMs: 60000
+                  workHoursStartMs: 36000000
               triggers:
                 - command: '  diskutil unmount  '
                   createdAt: 1700000000000
@@ -320,14 +502,24 @@ methods:
                 isAccessTokenRefreshEnabled: true
                 isAutoRefreshPaused: false
                 name: Claude
+                offHoursRefreshIntervalMs: 1800000
                 providerId: claude
-                refreshIntervalMs: 900000
+                triggerModel: haiku
+                triggerPrompt: what is your name, only name
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 900000
+                workHoursStartMs: 32400000
               - accessToken: zai-token
                 id: tracker-zai
                 isAutoRefreshPaused: true
                 name: GLM
+                offHoursRefreshIntervalMs: 1200000
                 providerId: zai
-                refreshIntervalMs: 60000
+                triggerModel: glm-5.3-flash
+                triggerPrompt: what is your name, only name
+                workHoursEndMs: 64800000
+                workHoursRefreshIntervalMs: 60000
+                workHoursStartMs: 36000000
             triggers:
               - command: diskutil unmount
                 createdAt: 1700000000000

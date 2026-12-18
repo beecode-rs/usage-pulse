@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
 
 import { refreshProgressService } from '#src/renderer/src/business/service/refresh-progress-service'
+import { TriggerPlannerService } from '#src/renderer/src/business/service/trigger-planner-service'
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
@@ -8,36 +9,54 @@ import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
 import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
 import { UsageDashboardRefreshProgressBar } from '#src/renderer/src/ui-component/usage-dashboard/refresh-progress-bar'
+import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { UsageDashboardUsageWindowBox } from '#src/renderer/src/ui-component/usage-dashboard/usage-window-box'
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import { usageResetUtil } from '#src/renderer/src/util/usage-reset-util'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
+import { type TrackerConfig } from '#src/shared/business/model/settings-model'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot } from '#src/shared/business/model/usage-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 
 export const UsageDashboardProviderUsageCard = (props: {
   isAutoRefreshPaused: boolean
   isRefreshing: boolean
+  isTriggering: boolean
   nowMs: number
   onOpenSettings: () => void
   onRefresh: () => void
   onToggleAutoRefresh: () => void
+  onTrigger: () => void
   providerSnapshot: ProviderSnapshot
   refreshIntervalMs?: number
+  trackerConfig?: TrackerConfig
+  triggerCommand: string
+  triggerResult?: TrackerTriggerResult
 }): ReactElement => {
   const {
     isAutoRefreshPaused,
     isRefreshing,
+    isTriggering,
     nowMs,
     onOpenSettings,
     onRefresh,
     onToggleAutoRefresh,
+    onTrigger,
     providerSnapshot,
     refreshIntervalMs,
+    trackerConfig,
+    triggerCommand,
+    triggerResult,
   } = props
   const usageWindows = providerSnapshot.usage ?? []
   const primaryWindow = usageWindows[0]
   const secondaryWindows = usageWindows.slice(1)
+  const trackerTriggerService = new TrackerTriggerService()
+  const isTriggerOk = trackerTriggerService.isOk({ triggerResult })
+  const triggerErrorMessage =
+    triggerResult === undefined || isTriggerOk ? '' : trackerTriggerService.resolveErrorMessage({ triggerResult })
   const zaiPeakService = new ZaiPeakService()
   const peakInfo = zaiPeakService.resolvePeakInfo({ nowMs, providerId: providerSnapshot.providerId })
   const peakRemainingPercent = zaiPeakService.resolvePeakRemainingPercent({
@@ -229,7 +248,16 @@ export const UsageDashboardProviderUsageCard = (props: {
         return `Refresh interval ${intervalText} — auto-refresh paused`
       }
 
-      return `Auto-refreshes every ${intervalText}`
+      if (trackerConfig === undefined) {
+        return `Auto-refreshes every ${intervalText}`
+      }
+
+      const triggerPlannerService = new TriggerPlannerService()
+      const workHoursText = `${triggerPlannerService.formatDayMs({ dayMs: trackerConfig.workHoursStartMs })} to ${triggerPlannerService.formatDayMs({ dayMs: trackerConfig.workHoursEndMs })}`
+      const workHoursIntervalText = dateUtil.formatDuration(trackerConfig.workHoursRefreshIntervalMs)
+      const offHoursIntervalText = dateUtil.formatDuration(trackerConfig.offHoursRefreshIntervalMs)
+
+      return `Auto-refreshes every ${workHoursIntervalText} during work hours (${workHoursText} local time) and every ${offHoursIntervalText} outside them`
     }
 
     const tooltipText = resolveIntervalTooltipText()
@@ -288,6 +316,12 @@ export const UsageDashboardProviderUsageCard = (props: {
             >
               {renderPauseIcon()}
             </button>
+            <UsageDashboardTriggerButton
+              command={triggerCommand}
+              isOk={isTriggerOk}
+              isTriggering={isTriggering}
+              onClick={onTrigger}
+            />
             <UsageDashboardRefreshButton isRefreshing={isRefreshing} label="Refresh tracker" onClick={onRefresh} />
             <button
               aria-label="Tracker settings"
@@ -312,6 +346,14 @@ export const UsageDashboardProviderUsageCard = (props: {
             </button>
           </div>
         </header>
+        {triggerErrorMessage !== '' && (
+          <p
+            className="provider-card-message provider-card-message-error provider-card-trigger-error"
+            title={triggerErrorMessage}
+          >
+            {triggerErrorMessage}
+          </p>
+        )}
         {providerSnapshot.status === UsageActivityStatus.OK && primaryWindow !== undefined && (
           <div className="provider-card-body">
             <UsageDashboardUsageWindowBox

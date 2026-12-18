@@ -3,8 +3,26 @@ import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-tri
 import { SoundNameMapper } from '#src/shared/business/enum/sound-name-mapper-enum'
 import type { ProviderCatalogEntry } from '#src/shared/business/model/provider-catalog-model'
 import type { ScheduleTriggerPreset } from '#src/shared/business/model/schedule-trigger-model'
+import type { TrackerTriggerDefaults } from '#src/shared/business/model/tracker-trigger-model'
 
 const fiveHourWindowMs = 5 * 60 * 60 * 1000
+
+const trackerTriggerDefaultPrompt = 'what is your name, only name'
+
+const trackerTriggerCommandTemplate = 'claude -p {prompt} --model {model}'
+
+const trackerTriggerDefaultsByProviderId: Record<ProviderIdMapper, TrackerTriggerDefaults> = {
+  [ProviderIdMapper.CLAUDE]: {
+    commandTemplate: trackerTriggerCommandTemplate,
+    defaultModel: 'haiku',
+    defaultPrompt: trackerTriggerDefaultPrompt,
+  },
+  [ProviderIdMapper.ZAI]: {
+    commandTemplate: trackerTriggerCommandTemplate,
+    defaultModel: 'glm-5.3-flash',
+    defaultPrompt: trackerTriggerDefaultPrompt,
+  },
+}
 
 const maxWindowScheduleTriggerPreset: ScheduleTriggerPreset = {
   days: [
@@ -19,13 +37,15 @@ const maxWindowScheduleTriggerPreset: ScheduleTriggerPreset = {
 
 const providerCatalog: ProviderCatalogEntry[] = [
   {
-    defaultRefreshIntervalMs: 900_000,
+    defaultOffHoursRefreshIntervalMs: 1_200_000,
+    defaultWorkHoursRefreshIntervalMs: 600_000,
     description: 'Usage limits from your Claude coding plan',
     id: ProviderIdMapper.CLAUDE,
     name: 'Claude',
   },
   {
-    defaultRefreshIntervalMs: 900_000,
+    defaultOffHoursRefreshIntervalMs: 1_200_000,
+    defaultWorkHoursRefreshIntervalMs: 600_000,
     description: 'Usage limits from your GLM coding plan',
     id: ProviderIdMapper.ZAI,
     name: 'z.ai',
@@ -123,6 +143,19 @@ export const constant = {
   trackerRefreshInterval: {
     maxMs: 3_600_000,
     minMs: 60_000,
+  },
+  trackerTrigger: {
+    defaultsByProviderId: trackerTriggerDefaultsByProviderId,
+    placeholderRegex: /\{(prompt|model)\}/g,
+    timeoutMs: 60_000,
+  },
+  trackerWorkHours: {
+    default: {
+      endMs: 18 * 60 * 60 * 1000,
+      startMs: 10 * 60 * 60 * 1000,
+    },
+    maxMs: 23 * 60 * 60 * 1000 + 59 * 60 * 1000,
+    minMs: 0,
   },
   twentyFourHourTimeRegex: /^([01]\d|2[0-3]):[0-5]\d$/,
   usageSeverityThresholds: {

@@ -18,7 +18,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: SYSTEM
             osPlatform: WINDOWS
         result:
@@ -27,7 +30,10 @@ methods:
           isAutoRefreshPaused: false
           name: Claude
           providerId: claude
-          refreshIntervalMs: 300000
+          offHoursRefreshIntervalMs: 1200000
+          workHoursEndMs: 64800000
+          workHoursRefreshIntervalMs: 300000
+          workHoursStartMs: 36000000
           accessTokenSource: MANUAL
       # On linux the stored system source is kept as-is.
       - params:
@@ -37,7 +43,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: SYSTEM
             osPlatform: LINUX
         result:
@@ -46,7 +55,10 @@ methods:
           isAutoRefreshPaused: false
           name: Claude
           providerId: claude
-          refreshIntervalMs: 300000
+          offHoursRefreshIntervalMs: 1200000
+          workHoursEndMs: 64800000
+          workHoursRefreshIntervalMs: 300000
+          workHoursStartMs: 36000000
           accessTokenSource: SYSTEM
       # A claude tracker already on manual stays manual on windows.
       - params:
@@ -56,7 +68,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: MANUAL
             osPlatform: WINDOWS
         result:
@@ -65,7 +80,10 @@ methods:
           isAutoRefreshPaused: false
           name: Claude
           providerId: claude
-          refreshIntervalMs: 300000
+          offHoursRefreshIntervalMs: 1200000
+          workHoursEndMs: 64800000
+          workHoursRefreshIntervalMs: 300000
+          workHoursStartMs: 36000000
           accessTokenSource: MANUAL
       # Non-claude trackers pass through untouched.
       - params:
@@ -75,7 +93,10 @@ methods:
               isAutoRefreshPaused: false
               name: z.ai
               providerId: zai
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
             osPlatform: WINDOWS
         result:
           accessToken: 'zai-token'
@@ -83,7 +104,10 @@ methods:
           isAutoRefreshPaused: false
           name: z.ai
           providerId: zai
-          refreshIntervalMs: 300000
+          offHoursRefreshIntervalMs: 1200000
+          workHoursEndMs: 64800000
+          workHoursRefreshIntervalMs: 300000
+          workHoursStartMs: 36000000
   resolveSelection:
     terms:
       # Linux offers the logged-in Claude Code system access token option and keeps the stored source.
@@ -94,7 +118,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: SYSTEM
             osPlatform: LINUX
         result:
@@ -110,7 +137,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: MANUAL
             osPlatform: MACOS
         result:
@@ -128,7 +158,10 @@ methods:
               isAutoRefreshPaused: false
               name: Claude
               providerId: claude
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
               accessTokenSource: SYSTEM
             osPlatform: WINDOWS
         result:
@@ -141,7 +174,10 @@ methods:
               isAutoRefreshPaused: false
               name: z.ai
               providerId: zai
-              refreshIntervalMs: 300000
+              offHoursRefreshIntervalMs: 1200000
+              workHoursEndMs: 64800000
+              workHoursRefreshIntervalMs: 300000
+              workHoursStartMs: 36000000
             osPlatform: LINUX
         result:
           selectedAccessTokenSource: MANUAL

@@ -5,6 +5,7 @@ import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-sin
 import { UsageSnapshotRepo } from '#src/main/business/repo/usage-snapshot-repo'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
 import { ClaudeSystemAccessTokenService } from '#src/main/business/service/claude-system-access-token-service'
+import { TriggerCommandService } from '#src/main/business/service/trigger-command-service'
 import { UsageProviderClaude } from '#src/main/business/service/usage-provider/claude'
 import { type UsageProvider } from '#src/main/business/service/usage-provider/index'
 import { UsageProviderZai } from '#src/main/business/service/usage-provider/zai'
@@ -13,11 +14,15 @@ import { ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
 import { type SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
+import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot, type UsageSnapshot, type UsageWindow } from '#src/shared/business/model/usage-model'
+import { TrackerRefreshIntervalService } from '#src/shared/business/service/tracker-refresh-interval-service'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 import { constant } from '#src/shared/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
 
 export class _UsagePollService {
+  protected _cycleRefreshIntervalMsByTrackerId = new Map<string, number>()
   protected _generationByTrackerId = new Map<string, number>()
   protected _isWindowVisible = false
   protected _nextPollAtByTrackerId = new Map<string, number>()
@@ -25,6 +30,7 @@ export class _UsagePollService {
   protected _settings: SettingsModel | undefined
   protected _snapshotByTrackerId = new Map<string, ProviderSnapshot>()
   protected _timerByTrackerId = new Map<string, NodeJS.Timeout>()
+  protected _triggeringTrackerIds = new Set<string>()
   protected readonly _claudeSystemAccessTokenService = new ClaudeSystemAccessTokenService()
   protected readonly _providers: Record<ProviderIdMapper, UsageProvider> = {
     [ProviderIdMapper.CLAUDE]: new UsageProviderClaude(),
@@ -42,6 +48,8 @@ export class _UsagePollService {
   })
 
   protected readonly _snapshotRepo = new UsageSnapshotRepo()
+  protected readonly _trackerRefreshIntervalService = new TrackerRefreshIntervalService()
+  protected readonly _triggerCommandService = new TriggerCommandService()
 
   async start(): Promise<void> {
     this._settings = this._settingsRepo.fetch()
@@ -67,6 +75,7 @@ export class _UsagePollService {
     })
     this._timerByTrackerId.clear()
     this._nextPollAtByTrackerId.clear()
+    this._cycleRefreshIntervalMsByTrackerId.clear()
   }
 
   setWindowVisibility(params: { isVisible: boolean }): void {
@@ -119,6 +128,23 @@ export class _UsagePollService {
     await this._pollTrackerOnce({ tracker })
   }
 
+  async triggerTracker(params: { trackerId: string }): Promise<TrackerTriggerResult | undefined> {
+    const { trackerId } = params
+    const tracker = this._resolveTracker({ trackerId })
+
+    if (tracker === undefined || this._triggeringTrackerIds.has(tracker.id)) {
+      return undefined
+    }
+
+    const triggerResult = await this._runTrackerTrigger({ tracker })
+
+    if (triggerResult.exitCode === 0) {
+      await this.refreshTracker({ trackerId: tracker.id })
+    }
+
+    return triggerResult
+  }
+
   async setTrackerPaused(params: { isAutoRefreshPaused: boolean; trackerId: string }): Promise<SettingsModel> {
     const { isAutoRefreshPaused, trackerId } = params
     const settings = this._settingsRepo.fetch().withTrackerPaused({ isAutoRefreshPaused, trackerId })
@@ -147,6 +173,25 @@ export class _UsagePollService {
     return settings.trackers.find((tracker) => {
       return tracker.id === trackerId
     })
+  }
+
+  protected async _runTrackerTrigger(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
+    const { tracker } = params
+    this._triggeringTrackerIds.add(tracker.id)
+    appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
+
+    try {
+      return await this._runTriggerCommand({ command: new TrackerTriggerService().resolveCommand({ tracker }) })
+    } finally {
+      this._triggeringTrackerIds.delete(tracker.id)
+      appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
+    }
+  }
+
+  protected _runTriggerCommand(params: { command: string }): Promise<TrackerTriggerResult> {
+    const { command } = params
+
+    return this._triggerCommandService.run({ command, timeoutMs: constant.trackerTrigger.timeoutMs })
   }
 
   protected async _pollTrackerOnce(params: { tracker: TrackerConfig }): Promise<void> {
@@ -238,34 +283,26 @@ export class _UsagePollService {
       return
     }
 
-    const resumeDelayMs = this._calcResumeDelayMs({ tracker })
+    const cycleStartedAt = this._snapshotByTrackerId.get(tracker.id)?.fetchedAt
 
-    if (resumeDelayMs > 0) {
-      this._scheduleTracker({ delayMs: resumeDelayMs, tracker })
-      appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
+    if (cycleStartedAt === undefined || this._calcResumeDelayMs({ cycleStartedAt, tracker }) <= 0) {
+      await this.refreshTracker({ trackerId: tracker.id })
 
       return
     }
 
-    await this.refreshTracker({ trackerId: tracker.id })
+    this._scheduleTracker({ cycleStartedAt, tracker })
+    appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
   }
 
-  protected _calcResumeDelayMs(params: { tracker: TrackerConfig }): number {
-    const { tracker } = params
-    const snapshot = this._snapshotByTrackerId.get(tracker.id)
+  protected _calcResumeDelayMs(params: { cycleStartedAt: number; tracker: TrackerConfig }): number {
+    const { cycleStartedAt, tracker } = params
+    const refreshIntervalMs = this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({
+      evaluatedAt: cycleStartedAt,
+      tracker,
+    })
 
-    if (snapshot?.fetchedAt === undefined) {
-      return 0
-    }
-
-    const nextPollAt = snapshot.fetchedAt + tracker.refreshIntervalMs
-    const resumeDelayMs = nextPollAt - Date.now()
-
-    if (resumeDelayMs <= 0) {
-      return 0
-    }
-
-    return resumeDelayMs
+    return cycleStartedAt + refreshIntervalMs - Date.now()
   }
 
   protected _persistSnapshots(): void {
@@ -291,6 +328,7 @@ export class _UsagePollService {
   protected _resolveTrackerSnapshot(params: { tracker: TrackerConfig }): ProviderSnapshot {
     const { tracker } = params
     const nextRefreshAt = this._resolveTrackerNextRefreshAt({ tracker })
+    const refreshIntervalMs = this._resolveTrackerRefreshIntervalMs({ tracker })
     const existingSnapshot = this._snapshotByTrackerId.get(tracker.id)
 
     if (existingSnapshot !== undefined) {
@@ -298,21 +336,34 @@ export class _UsagePollService {
         ...existingSnapshot,
         isAutoRefreshPaused: tracker.isAutoRefreshPaused,
         isRefreshing: this._refreshingTrackerIds.has(tracker.id),
+        isTriggering: this._triggeringTrackerIds.has(tracker.id),
         nextRefreshAt,
-        refreshIntervalMs: tracker.refreshIntervalMs,
+        refreshIntervalMs,
       }
     }
 
     return {
       isAutoRefreshPaused: tracker.isAutoRefreshPaused,
       isRefreshing: this._refreshingTrackerIds.has(tracker.id),
+      isTriggering: this._triggeringTrackerIds.has(tracker.id),
       nextRefreshAt,
       providerId: tracker.providerId,
-      refreshIntervalMs: tracker.refreshIntervalMs,
+      refreshIntervalMs,
       status: UsageActivityStatus.PENDING,
       trackerId: tracker.id,
       trackerName: tracker.name,
     }
+  }
+
+  protected _resolveTrackerRefreshIntervalMs(params: { tracker: TrackerConfig }): number {
+    const { tracker } = params
+    const cycleRefreshIntervalMs = this._cycleRefreshIntervalMsByTrackerId.get(tracker.id)
+
+    if (cycleRefreshIntervalMs !== undefined) {
+      return cycleRefreshIntervalMs
+    }
+
+    return this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({ evaluatedAt: Date.now(), tracker })
   }
 
   protected _resolveTrackerNextRefreshAt(params: { tracker: TrackerConfig }): number | undefined {
@@ -436,14 +487,20 @@ export class _UsagePollService {
       return
     }
 
-    this._scheduleTracker({ delayMs: tracker.refreshIntervalMs, tracker })
+    this._scheduleTracker({ cycleStartedAt: Date.now(), tracker })
   }
 
-  protected _scheduleTracker(params: { delayMs: number; tracker: TrackerConfig }): void {
-    const { delayMs, tracker } = params
+  protected _scheduleTracker(params: { cycleStartedAt: number; tracker: TrackerConfig }): void {
+    const { cycleStartedAt, tracker } = params
     this._cancelTrackerTimer({ trackerId: tracker.id })
 
-    const nextPollAt = Date.now() + delayMs
+    const refreshIntervalMs = this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({
+      evaluatedAt: cycleStartedAt,
+      tracker,
+    })
+    const nextPollAt = cycleStartedAt + refreshIntervalMs
+    const delayMs = Math.max(nextPollAt - Date.now(), 0)
+    this._cycleRefreshIntervalMsByTrackerId.set(tracker.id, refreshIntervalMs)
     this._nextPollAtByTrackerId.set(tracker.id, nextPollAt)
 
     const timer = setTimeout(() => {
@@ -464,6 +521,7 @@ export class _UsagePollService {
     const { trackerId } = params
     const timer = this._timerByTrackerId.get(trackerId)
 
+    this._cycleRefreshIntervalMsByTrackerId.delete(trackerId)
     this._nextPollAtByTrackerId.delete(trackerId)
 
     if (timer === undefined) {
