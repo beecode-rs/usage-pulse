@@ -22,6 +22,9 @@
   --pace-red-3: #d73ad4;
   --pace-red-4: #d33a85;
   --pace-red-5: var(--meter-critical);
+  --session-busy: #60a5fa;
+  --session-finished: var(--meter-good);
+  --session-idle: var(--ink-primary);
 }
 
 * {

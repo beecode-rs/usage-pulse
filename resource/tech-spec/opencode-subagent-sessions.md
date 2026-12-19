@@ -268,7 +268,7 @@ flowchart LR
      - Render **1 back-plate** when `subagents.length === 1` (representing main + 1 subagent) and **2 back-plates** when `subagents.length >= 2` (classic stacked deck effect capped at 2 layers so grid layout stays predictable).
      - Back-plates use a **bottom-centered tapered offset** rather than horizontal overflow, so they never crowd grid column gutters or clip at viewport edges: every plate peeks 6px below the plate in front of it and is 6px narrower on each side (depth 1: plate 1 at `bottom: 0`, `left`/`right: 6px`; depth 2: plate 1 at `bottom: 6px`, `left`/`right: 6px`, plate 2 at `bottom: 0`, `left`/`right: 12px`).
      - Reserve bottom space on the wrapper (`padding-bottom: 6px` for 1 layer, `padding-bottom: 12px` for 2+ layers) when collapsed so the peeking layers never overlap the next grid row.
-     - Back-plate styling matches `--surface`, `1px solid var(--hairline)`, `border-radius: 12px`, and a `3px` left border tinted to the subagents' highest urgency (`--session-waiting` purple if any subagent is waiting, `--meter-good` green if busy).
+     - Back-plate styling matches `--surface`, `1px solid var(--hairline)`, `border-radius: 12px`, and a `3px` left border tinted to the subagents' highest urgency (`--session-waiting` purple if any subagent is waiting, `--session-busy` light blue if busy).
      - **Collapse on expand**: When the user expands the subagent list, transition the back-plates to `opacity: 0; transform: translateY(-6px)` and remove the extra bottom padding so the physical stack feels like it has fanned open into the card.
      - Clicking the peeking back-plate strip toggles expansion just like clicking the toggle bar. The plates are mouse-only targets (`aria-hidden`, not tabbable); the toggle bar inside the card is the single accessible control.
      - Respect `@media (prefers-reduced-motion: reduce)` by disabling stack transitions.
@@ -284,7 +284,7 @@ flowchart LR
    - **Expanded drawer** (revealed directly under the toggle bar):
      - If `ownStatus === SessionStatusMapper.IDLE`, display a compact muted note: `"Main session idle, waiting on subagents"`.
      - Render an unordered list (`.session-subagents-list`) of active `SessionSubagentInfo` items. Each row shows:
-       - **Status indicator**: `.session-status-dot` (`is-busy` pulsing green or `is-waiting` purple) plus a compact `Waiting` pill when `subagent.status === SessionStatusMapper.WAITING`.
+       - **Status indicator**: `.session-status-dot` (`is-busy` pulsing light blue or `is-waiting` purple) plus a compact `Waiting` pill when `subagent.status === SessionStatusMapper.WAITING`.
        - **Title (what the subagent is working on)**: `sessionPresentationService.resolveSubagentTitle({ subagent })` (`subagent.name` -> fallback `subagent.agent` -> fallback `'Background subagent'`), styled with 2-line clamp (`-webkit-line-clamp: 2`) and full text in the `title` attribute tooltip so full one-sentence descriptions are readable without truncating mid-thought.
        - **Metadata row**: subtle muted chips/labels for:
          - `subagent.agent` (e.g. `ts-implementer`, `code-explorer`) when non-empty and distinct from the fallback title
@@ -301,7 +301,7 @@ flowchart LR
    - Add `expandedSubagentSessionKeys: Set<string>` state in `DashboardPage` and pass `isSubagentsExpanded` / `onToggleSubagents` to `DashboardSessionBox`.
    - Wrap `DashboardSessionBox` in the same `SessionsSessionStack` and render `SessionsSubagentsSection` below the transcript chips.
    - Update `.dashboard-page .dashboard-grid` in `src/renderer/src/ui-component/dashboard/dashboard.css`: replace `grid-auto-rows: 1fr` with `align-items: start`, so expanding one stacked session box does not stretch every usage and session box on the Dashboard. Consequence for every snapshot, with or without subagents: boxes have their natural height instead of all sharing the height of the tallest box.
-   - Switch `DashboardSessionBox`'s `nowMs` tick to `fastNowTickIntervalMs` only when needed, or keep `nowTickIntervalMs` (30s is fine for `up Xm` uptime labels; if `finishedAtMs` pulsing already uses `nowMs`, keep existing behavior).
+   - Tick `DashboardSessionBox`'s `nowMs` at `fastNowTickIntervalMs`: its finished state (`is-finished`) is derived from `nowMs`, and the 30s tick kept a box green for up to 30s after its pulse had ended.
 
 5. **Presentation Service (`src/renderer/src/business/service/session-presentation-service.ts`)**
    - Add pure helper functions:

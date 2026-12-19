@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react'
 
+import { sessionFinishedPulseService } from '#src/renderer/src/business/service/session-finished-pulse-service'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { ServerIcon } from '#src/renderer/src/ui-component/icon/server-icon'
 import { SessionsProviderIcon } from '#src/renderer/src/ui-component/sessions/provider-icon'
@@ -16,9 +17,17 @@ import { SessionKindMapper } from '#src/shared/business/enum/session-kind-mapper
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo, type SessionTranscriptStats } from '#src/shared/business/model/session-model'
 
-const resolveCardClassName = (params: { isRemote: boolean; status: SessionStatusMapper }): string => {
-  const { isRemote, status } = params
+const resolveCardClassName = (params: {
+  isFinished: boolean
+  isRemote: boolean
+  status: SessionStatusMapper
+}): string => {
+  const { isFinished, isRemote, status } = params
   const classNames = ['session-card', `is-${status}`]
+
+  if (isFinished) {
+    classNames.push('is-finished')
+  }
 
   if (isRemote) {
     classNames.push('is-remote')
@@ -173,6 +182,7 @@ export const SessionsSessionCard = (props: {
   } = props
   const subagents = session.subagents ?? []
   const transcript = session.transcript
+  const isFinished = sessionFinishedPulseService.isPulsing({ finishedAtMs, nowMs, pulseMs })
   const sessionTitle = sessionPresentationService.resolveSessionTitle({ session })
   const sessionTitleParts = sessionPresentationService.resolveSessionTitleParts({ title: sessionTitle })
   const statusPresentation = sessionPresentationService.resolveStatusPresentation({ status: session.status })
@@ -180,7 +190,11 @@ export const SessionsSessionCard = (props: {
   return (
     <SessionsSessionStack isExpanded={isSubagentsExpanded} onToggle={onToggleSubagents} session={session}>
       <article
-        className={resolveCardClassName({ isRemote: session.hostId !== undefined, status: session.status })}
+        className={resolveCardClassName({
+          isFinished,
+          isRemote: session.hostId !== undefined,
+          status: session.status,
+        })}
         title={session.cwd}
       >
         <SessionsSessionFinishedPulse finishedAtMs={finishedAtMs} nowMs={nowMs} pulseMs={pulseMs} />

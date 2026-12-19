@@ -164,8 +164,8 @@ export const SessionsSettingsDialog = (props: { onClose: () => void; onSaved: ()
             value={sessionFinishedPulseMs / 1000}
           />
           <span className="settings-hint">
-            How long a finished session card pulses its border from grey to white, fading out over the same rhythm.
-            Between {String(constant.sessionFinishedPulse.minMs / 1000)} and{' '}
+            How long a finished session card stays green and pulses its border before turning white. Between{' '}
+            {String(constant.sessionFinishedPulse.minMs / 1000)} and{' '}
             {String(constant.sessionFinishedPulse.maxMs / 1000)} seconds, where{' '}
             {String(constant.sessionFinishedPulse.minMs / 1000)} turns the indicator off.
           </span>

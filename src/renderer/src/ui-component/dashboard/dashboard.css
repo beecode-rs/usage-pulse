@@ -245,7 +245,7 @@
 
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-left: 3px solid var(--ink-muted);
+  border-left: 3px solid var(--session-idle);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
@@ -254,8 +254,21 @@
   position: relative;
 }
 
+.dashboard-session-box.is-idle.is-finished {
+  border-left-color: var(--session-finished);
+}
+
+.dashboard-session-box.is-idle.is-finished .dashboard-session-box-header .session-status {
+  background: color-mix(in srgb, var(--session-finished) 14%, transparent);
+  color: var(--session-finished);
+}
+
+.dashboard-session-box.is-idle.is-finished .dashboard-session-box-header .session-status-dot {
+  background: var(--session-finished);
+}
+
 .dashboard-session-box.is-busy {
-  border-left-color: var(--meter-good);
+  border-left-color: var(--session-busy);
 }
 
 .dashboard-session-box.is-waiting {

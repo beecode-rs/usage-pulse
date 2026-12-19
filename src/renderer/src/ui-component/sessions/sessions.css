@@ -140,7 +140,7 @@
 .session-card {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-left: 3px solid var(--ink-muted);
+  border-left: 3px solid var(--session-idle);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
@@ -183,7 +183,7 @@
 .session-stack-layer {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-left: 3px solid var(--meter-good);
+  border-left: 3px solid var(--session-busy);
   border-radius: 12px;
   cursor: pointer;
   height: 24px;
@@ -236,7 +236,7 @@
   border: 1px solid
     color-mix(
       in srgb,
-      var(--ink-primary) calc(var(--session-pulse-wave) * var(--session-pulse-decay) * 100%),
+      var(--session-finished) calc(var(--session-pulse-wave) * var(--session-pulse-decay) * 100%),
       transparent
     );
   border-left-width: 3px;
@@ -285,8 +285,21 @@
   }
 }
 
+.session-card.is-idle.is-finished {
+  border-left-color: var(--session-finished);
+}
+
+.session-card.is-idle.is-finished .session-card-header .session-status {
+  background: color-mix(in srgb, var(--session-finished) 14%, transparent);
+  color: var(--session-finished);
+}
+
+.session-card.is-idle.is-finished .session-card-header .session-status-dot {
+  background: var(--session-finished);
+}
+
 .session-card.is-busy {
-  border-left-color: var(--meter-good);
+  border-left-color: var(--session-busy);
 }
 
 .session-card.is-waiting {
@@ -596,8 +609,8 @@
 }
 
 .session-status.is-busy {
-  background: color-mix(in srgb, var(--meter-good) 14%, transparent);
-  color: var(--meter-good);
+  background: color-mix(in srgb, var(--session-busy) 14%, transparent);
+  color: var(--session-busy);
 }
 
 .session-status.is-waiting {
@@ -608,7 +621,7 @@
 .session-status.is-idle,
 .session-status.is-unknown {
   background: var(--meter-track);
-  color: var(--ink-muted);
+  color: var(--session-idle);
 }
 
 .session-status-dot {
@@ -619,12 +632,12 @@
 }
 
 .session-status-dot.is-busy {
-  background: var(--meter-good);
+  background: var(--session-busy);
 }
 
 .session-status-dot.is-idle,
 .session-status-dot.is-unknown {
-  background: var(--ink-muted);
+  background: var(--session-idle);
 }
 
 .session-status-dot.is-waiting {

@@ -1,0 +1,106 @@
+// Static-markup render tests for SessionsSessionCard, the session card of the
+// sessions list. The repo has no DOM test environment, so these pin the class
+// list of the card's article element, the only observable behavior of the
+// finished pulse state: an idle card gains is-finished while its finished pulse
+// window is open, drops it at and past the boundary, never gains it without a
+// recorded finish or with the pulse duration off, stays a plain is-busy card
+// and keeps is-remote after is-finished. The window math itself (undefined
+// finishedAtMs, the exact boundary, pulseMs 0) is the service logic pinned by
+// the contract in
+// src/renderer/src/business/service/session-finished-pulse-service.contract.yaml.
+
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+
+import { SessionsSessionCard } from '#src/renderer/src/ui-component/sessions/session-card'
+import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
+import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
+import { type SessionInfo } from '#src/shared/business/model/session-model'
+
+const createSession = (params: Partial<SessionInfo> = {}): SessionInfo => ({
+  cwd: '/repo/usage-pulse',
+  kind: 'main',
+  name: 'main session',
+  pid: 101,
+  provider: SessionProviderMapper.OPENCODE,
+  sessionId: 'sid-1',
+  startedAt: 0,
+  status: SessionStatusMapper.IDLE,
+  ...params,
+})
+
+const renderCard = (params: {
+  finishedAtMs?: number
+  nowMs?: number
+  pulseMs?: number
+  session?: SessionInfo
+}): string => {
+  const { finishedAtMs, nowMs = 60000, pulseMs = 10000, session = createSession() } = params
+
+  return renderToStaticMarkup(
+    createElement(SessionsSessionCard, {
+      finishedAtMs,
+      isExpanded: false,
+      isSubagentsExpanded: false,
+      nowMs,
+      onFocus: () => undefined,
+      onToggle: () => undefined,
+      onToggleSubagents: () => undefined,
+      pulseMs,
+      session,
+    }),
+  )
+}
+
+describe('SessionsSessionCard', () => {
+  it('carries is-finished alongside is-idle while the finished pulse window is open', () => {
+    const markup = renderCard({ finishedAtMs: 55000 })
+
+    expect(markup).toContain('<article class="session-card is-idle is-finished"')
+  })
+
+  it('drops is-finished exactly at the pulse boundary', () => {
+    const markup = renderCard({ finishedAtMs: 50000 })
+
+    expect(markup).toContain('<article class="session-card is-idle"')
+    expect(markup).not.toContain('is-finished')
+  })
+
+  it('drops is-finished long after the finished pulse window has closed', () => {
+    const markup = renderCard({ finishedAtMs: 10000 })
+
+    expect(markup).toContain('<article class="session-card is-idle"')
+    expect(markup).not.toContain('is-finished')
+  })
+
+  it('renders no is-finished for a session with no recorded finish', () => {
+    const markup = renderCard({})
+
+    expect(markup).toContain('<article class="session-card is-idle"')
+    expect(markup).not.toContain('is-finished')
+  })
+
+  it('renders no is-finished when the pulse duration is 0', () => {
+    const markup = renderCard({ finishedAtMs: 55000, pulseMs: 0 })
+
+    expect(markup).toContain('<article class="session-card is-idle"')
+    expect(markup).not.toContain('is-finished')
+  })
+
+  it('renders a busy card as is-busy without is-finished', () => {
+    const markup = renderCard({ session: createSession({ status: SessionStatusMapper.BUSY }) })
+
+    expect(markup).toContain('<article class="session-card is-busy"')
+    expect(markup).not.toContain('is-finished')
+  })
+
+  it('keeps is-remote after is-finished in the class order', () => {
+    const markup = renderCard({
+      finishedAtMs: 55000,
+      session: createSession({ hostId: 'host-1', hostLabel: 'host one' }),
+    })
+
+    expect(markup).toContain('<article class="session-card is-idle is-finished is-remote"')
+  })
+})

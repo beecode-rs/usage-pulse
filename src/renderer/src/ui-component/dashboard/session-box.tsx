@@ -1,5 +1,6 @@
 import { type ReactElement, useEffect, useState } from 'react'
 
+import { sessionFinishedPulseService } from '#src/renderer/src/business/service/session-finished-pulse-service'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { SessionsProviderIcon } from '#src/renderer/src/ui-component/sessions/provider-icon'
 import { SessionsSessionFinishedPulse } from '#src/renderer/src/ui-component/sessions/session-finished-pulse'
@@ -13,9 +14,17 @@ import { constant } from '#src/renderer/src/util/constant'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
 
-const resolveBoxClassName = (params: { isRemote: boolean; status: SessionStatusMapper }): string => {
-  const { isRemote, status } = params
+const resolveBoxClassName = (params: {
+  isFinished: boolean
+  isRemote: boolean
+  status: SessionStatusMapper
+}): string => {
+  const { isFinished, isRemote, status } = params
   const classNames = ['dashboard-session-box', `is-${status}`]
+
+  if (isFinished) {
+    classNames.push('is-finished')
+  }
 
   if (isRemote) {
     classNames.push('is-remote')
@@ -49,7 +58,7 @@ export const DashboardSessionBox = (props: {
   useEffect(() => {
     const intervalId = setInterval(() => {
       setNowMs(Date.now())
-    }, constant.ui.nowTickIntervalMs)
+    }, constant.ui.fastNowTickIntervalMs)
 
     return () => {
       clearInterval(intervalId)
@@ -57,6 +66,7 @@ export const DashboardSessionBox = (props: {
   }, [])
 
   const subagents = session.subagents ?? []
+  const isFinished = sessionFinishedPulseService.isPulsing({ finishedAtMs, nowMs, pulseMs })
   const sessionTitle = sessionPresentationService.resolveSessionTitle({ session })
   const sessionTitleParts = sessionPresentationService.resolveSessionTitleParts({ title: sessionTitle })
   const statusPresentation = sessionPresentationService.resolveStatusPresentation({ status: session.status })
@@ -64,7 +74,11 @@ export const DashboardSessionBox = (props: {
   return (
     <SessionsSessionStack isExpanded={isSubagentsExpanded} onToggle={onToggleSubagents} session={session}>
       <article
-        className={resolveBoxClassName({ isRemote: session.hostId !== undefined, status: session.status })}
+        className={resolveBoxClassName({
+          isFinished,
+          isRemote: session.hostId !== undefined,
+          status: session.status,
+        })}
         title={session.cwd}
       >
         <SessionsSessionFinishedPulse finishedAtMs={finishedAtMs} nowMs={nowMs} pulseMs={pulseMs} />
