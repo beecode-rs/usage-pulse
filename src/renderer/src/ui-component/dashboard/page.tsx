@@ -2,15 +2,17 @@ import { type ReactElement, useEffect, useState } from 'react'
 
 import { AppViewIdMapper } from '#src/renderer/src/business/enum/app-view-id-mapper-enum'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
+import { SessionRefreshService } from '#src/renderer/src/business/service/session-refresh-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
 import { DashboardEmptyBox } from '#src/renderer/src/ui-component/dashboard/empty-box'
 import { DashboardSessionBox } from '#src/renderer/src/ui-component/dashboard/session-box'
 import { DashboardUsageBox } from '#src/renderer/src/ui-component/dashboard/usage-box'
+import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
 import '#src/renderer/src/ui-component/dashboard/dashboard.css'
 import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
-import { type SessionSnapshot } from '#src/shared/business/model/session-model'
+import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
@@ -28,7 +30,11 @@ export const DashboardPage = (props: {
   const [sessionSnapshot, setSessionSnapshot] = useState<SessionSnapshot | undefined>(undefined)
   const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
+  const [isStoppingSession, setIsStoppingSession] = useState(false)
+  const [refreshingSessionKeys, setRefreshingSessionKeys] = useState<string[]>([])
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
+  const [stuckSession, setStuckSession] = useState<SessionInfo | undefined>(undefined)
+  const [stopErrorMessage, setStopErrorMessage] = useState('')
   const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
     Record<string, TrackerTriggerResult | undefined>
   >({})
@@ -115,6 +121,53 @@ export const DashboardPage = (props: {
       setFocusErrorMessage('')
     } catch (error) {
       setFocusErrorMessage(errorUtil.resolveMessage(error))
+    }
+  }
+
+  const refreshSession = async (params: { session: SessionInfo }): Promise<void> => {
+    const { session } = params
+    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
+    setRefreshingSessionKeys((currentKeys) => {
+      return [...currentKeys, sessionKey]
+    })
+
+    try {
+      await new SessionRefreshService().refreshSession({
+        nowMs: Date.now(),
+        onSnapshot: storeSnapshot,
+        onStuckSession: (nextStuckSession) => {
+          setStopErrorMessage('')
+          setStuckSession(nextStuckSession)
+        },
+        session,
+      })
+    } catch (error) {
+      setSessionsErrorMessage(errorUtil.resolveMessage(error))
+    } finally {
+      setRefreshingSessionKeys((currentKeys) => {
+        return currentKeys.filter((currentKey) => {
+          return currentKey !== sessionKey
+        })
+      })
+    }
+  }
+
+  const stopStuckSession = async (): Promise<void> => {
+    if (stuckSession === undefined) {
+      return
+    }
+
+    setIsStoppingSession(true)
+
+    try {
+      await new SessionRefreshService().stopSession({ onSnapshot: storeSnapshot, session: stuckSession })
+      setStuckSession(undefined)
+      setStopErrorMessage('')
+    } catch (error) {
+      setStopErrorMessage(errorUtil.resolveMessage(error))
+    } finally {
+      setIsStoppingSession(false)
     }
   }
 
@@ -225,6 +278,7 @@ export const DashboardPage = (props: {
           return (
             <DashboardSessionBox
               finishedAtMs={finishedAtBySessionId[session.sessionId]}
+              isRefreshing={refreshingSessionKeys.includes(sessionKey)}
               isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
               key={sessionKey}
               onFocus={() => {
@@ -233,6 +287,9 @@ export const DashboardPage = (props: {
                 }
 
                 void focusSession({ cwd: session.cwd, hostId: session.hostId, name: session.name, pid: session.pid })
+              }}
+              onRefresh={() => {
+                void refreshSession({ session })
               }}
               onToggleSubagents={() => {
                 handleToggleSubagents({ key: sessionKey })
@@ -252,6 +309,23 @@ export const DashboardPage = (props: {
           />
         )}
       </main>
+      {stuckSession !== undefined && (
+        <SessionsStuckSessionDialog
+          errorMessage={stopErrorMessage}
+          inactivityLabel={sessionPresentationService.resolveInactivityLabel({
+            nowMs: Date.now(),
+            session: stuckSession,
+          })}
+          isStopping={isStoppingSession}
+          onCancel={() => {
+            setStuckSession(undefined)
+          }}
+          onConfirm={() => {
+            void stopStuckSession()
+          }}
+          session={stuckSession}
+        />
+      )}
     </div>
   )
 }

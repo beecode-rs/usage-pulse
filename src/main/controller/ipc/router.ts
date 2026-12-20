@@ -27,6 +27,7 @@ export const ipcRouter = {
     ipcMain.handle(IpcChannelMapper.SESSIONS_GET_FOCUS_SUPPORT, ipcSessions.isFocusSupported)
     ipcMain.handle(IpcChannelMapper.SESSIONS_GET_SNAPSHOT, ipcSessions.getSnapshot)
     ipcMain.handle(IpcChannelMapper.SESSIONS_INSTALL_FOCUS_TOOL, ipcSessions.installFocusTool)
+    ipcMain.handle(IpcChannelMapper.SESSIONS_INTERRUPT, ipcSessions.interrupt)
     ipcMain.handle(IpcChannelMapper.SESSIONS_LIST, ipcSessions.list)
     ipcMain.handle(IpcChannelMapper.SESSIONS_TEST_SSH_HOST, ipcSessions.testSshHost)
 
@@ -71,6 +72,7 @@ export const ipcRouter = {
     ipcMain.removeHandler(IpcChannelMapper.SESSIONS_GET_FOCUS_SUPPORT)
     ipcMain.removeHandler(IpcChannelMapper.SESSIONS_GET_SNAPSHOT)
     ipcMain.removeHandler(IpcChannelMapper.SESSIONS_INSTALL_FOCUS_TOOL)
+    ipcMain.removeHandler(IpcChannelMapper.SESSIONS_INTERRUPT)
     ipcMain.removeHandler(IpcChannelMapper.SESSIONS_LIST)
     ipcMain.removeHandler(IpcChannelMapper.SESSIONS_TEST_SSH_HOST)
 

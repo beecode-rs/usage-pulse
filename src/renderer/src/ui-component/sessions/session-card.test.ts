@@ -8,6 +8,11 @@
 // finishedAtMs, the exact boundary, pulseMs 0) is the service logic pinned by
 // the contract in
 // src/renderer/src/business/service/session-finished-pulse-service.contract.yaml.
+// The same static render pins the per-session refresh button: every card
+// carries one titled after its session, it is a plain enabled button at rest,
+// and it carries is-refreshing and the disabled attribute while the session
+// refresh is in flight. What a click does is the flow pinned by the contract
+// in src/renderer/src/business/service/session-refresh-service.contract.yaml.
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -32,19 +37,22 @@ const createSession = (params: Partial<SessionInfo> = {}): SessionInfo => ({
 
 const renderCard = (params: {
   finishedAtMs?: number
+  isRefreshing?: boolean
   nowMs?: number
   pulseMs?: number
   session?: SessionInfo
 }): string => {
-  const { finishedAtMs, nowMs = 60000, pulseMs = 10000, session = createSession() } = params
+  const { finishedAtMs, isRefreshing = false, nowMs = 60000, pulseMs = 10000, session = createSession() } = params
 
   return renderToStaticMarkup(
     createElement(SessionsSessionCard, {
       finishedAtMs,
       isExpanded: false,
+      isRefreshing,
       isSubagentsExpanded: false,
       nowMs,
       onFocus: () => undefined,
+      onRefresh: () => undefined,
       onToggle: () => undefined,
       onToggleSubagents: () => undefined,
       pulseMs,
@@ -102,5 +110,36 @@ describe('SessionsSessionCard', () => {
     })
 
     expect(markup).toContain('<article class="session-card is-idle is-finished is-remote"')
+  })
+})
+
+describe('SessionsSessionCard refresh button', () => {
+  it('renders one refresh button titled after the session', () => {
+    const markup = renderCard({ session: createSession({ name: 'ralph: task-1-todo-skill' }) })
+    const refreshButtons = markup.match(/class="session-refresh-button[^"]*"/g) ?? []
+
+    expect(refreshButtons).toEqual(['class="session-refresh-button"'])
+    expect(markup).toContain('title="Refresh ralph: task-1-todo-skill"')
+    expect(markup).toContain('aria-label="Refresh ralph: task-1-todo-skill"')
+  })
+
+  it('leaves the refresh button enabled at rest', () => {
+    const markup = renderCard({})
+
+    expect(markup).not.toContain('is-refreshing')
+    expect(markup).not.toContain('disabled')
+  })
+
+  it('spins and disables the refresh button while the session refresh is in flight', () => {
+    const markup = renderCard({ isRefreshing: true })
+
+    expect(markup).toMatch(/<button[^>]*class="session-refresh-button is-refreshing"[^>]*disabled/)
+  })
+
+  it('renders the refresh button for a session without a focus button', () => {
+    const markup = renderCard({ session: createSession({ cwd: '', pid: undefined }) })
+
+    expect(markup).toContain('class="session-refresh-button"')
+    expect(markup).not.toContain('session-focus-button')
   })
 })

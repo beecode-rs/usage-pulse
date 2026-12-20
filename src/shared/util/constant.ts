@@ -137,6 +137,9 @@ export const constant = {
     maxMs: 300_000,
     minMs: 2_000,
   },
+  sessionStuck: {
+    minInactivityMs: 30 * 60 * 1000,
+  },
   sevenDayWindowMs: 7 * 24 * 60 * 60 * 1000,
   soundVolume: {
     defaultPercent: 40,

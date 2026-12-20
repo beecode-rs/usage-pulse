@@ -1,0 +1,317 @@
+# Contract for SessionStuckService, the decision behind the per-session
+# refresh button: after a fresh read, is a session that still shows as working
+# or waiting "stuck" (no activity for a long time), so that the app may offer
+# to stop it on its host?
+#
+# resolveInactivityMs measures the time since the session's last recorded
+# activity (transcript.lastActivityAt) and clamps a last activity in the future
+# (clock skew between the host and this machine) to 0. A session without a
+# recorded last activity resolves to undefined: the app cannot tell, so it never
+# guesses.
+#
+# resolveStuckSession returns the session itself when all of this holds: it is
+# an OpenCode session (the only provider the app can interrupt), its status is
+# busy or waiting, and its inactivity reached
+# constant.sessionStuck.minInactivityMs (1800000 ms, 30 minutes). Anything else
+# resolves to undefined: a missing session (the fresh read no longer lists it),
+# an idle session, a Claude Code session, a session without activity data, or a
+# session that was active a moment ago. The threshold itself counts as stuck;
+# one millisecond below it does not. The terms drive
+# __tests__/_session-stuck-service-contract-harness.ts, which narrows the
+# returned session to its sessionId so the terms do not depend on object key
+# order.
+subject: sessionStuckServiceContractHarness
+module: ./__tests__/_session-stuck-service-contract-harness.js
+subjectType: function
+methods:
+  resolveInactivityMs:
+    terms:
+      # One: the last activity two hours ago reads as a two hour inactivity.
+      - params:
+          - nowMs: 1797631708767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: 7200000
+      # A session without transcript data has no recorded activity.
+      - params:
+          - nowMs: 1797631708767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: fresh session
+              provider: opencode
+              sessionId: ses_fresh000000000000000000
+              startedAt: 1797631708000
+              status: busy
+        result: !undefined
+      # A transcript without a last activity time reads the same way.
+      - params:
+          - nowMs: 1797631708767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: fresh session
+              provider: opencode
+              sessionId: ses_fresh000000000000000000
+              startedAt: 1797631708000
+              status: busy
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 0
+                gitBranch: ''
+                inputTokens: 0
+                lastPrompt: ''
+                model: glm-5.3
+                outputTokens: 0
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: !undefined
+      # Oops: a last activity in the future (the host clock runs ahead) clamps
+      # to zero instead of a negative inactivity.
+      - params:
+          - nowMs: 1797624508767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797631708767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: 0
+  resolveStuckSession:
+    terms:
+      # Zero: the fresh read no longer lists the session, so nothing is stuck.
+      - params:
+          - nowMs: 1797631708767
+            session: !undefined
+        result: !undefined
+      # One: an OpenCode session waiting on an unanswered question for two
+      # hours is stuck and comes back as the session to offer stopping.
+      - params:
+          - nowMs: 1797631708767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: ses_d756a814dffeIyptsHzYwcI08H
+      # Many: a working session silent for a day and a half counts the same
+      # way, whatever its host.
+      - params:
+          - nowMs: 1797757200000
+            session:
+              cwd: /repo/usage-pulse
+              hostId: host-1
+              hostLabel: ssh://box
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: busy
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: ses_d756a814dffeIyptsHzYwcI08H
+      # A session that was active ten minutes ago is not stuck.
+      - params:
+          - nowMs: 1797625108767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: !undefined
+      # The boundary: exactly constant.sessionStuck.minInactivityMs without
+      # activity counts as stuck.
+      - params:
+          - nowMs: 1797626308767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: ses_d756a814dffeIyptsHzYwcI08H
+      # One millisecond below the boundary does not.
+      - params:
+          - nowMs: 1797626308766
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: !undefined
+      # Oops: an idle session is never offered, however long it has been quiet.
+      - params:
+          - nowMs: 1797757200000
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: idle
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: !undefined
+      # Oops: a Claude Code session cannot be stopped through OpenCode, so a
+      # long quiet one is not offered either.
+      - params:
+          - nowMs: 1797757200000
+            session:
+              cwd: /repo/usage-pulse
+              kind: interactive
+              name: long quiet claude session
+              pid: 4242
+              provider: claude-code
+              sessionId: cc-long-quiet
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 0
+                gitBranch: main
+                inputTokens: 10
+                lastActivityAt: 1797624508767
+                lastPrompt: 'what is your name'
+                model: claude-opus-4-6
+                outputTokens: 5
+                thinkingTokens: 0
+                userTurnsCount: 1
+                version: 3.0.0
+        result: !undefined
+      # Oops: an active session with no recorded activity is not guessed to be
+      # stuck.
+      - params:
+          - nowMs: 1797757200000
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: fresh session
+              provider: opencode
+              sessionId: ses_fresh000000000000000000
+              startedAt: 1797621382840
+              status: busy
+        result: !undefined

@@ -283,6 +283,10 @@
 
     animation: none;
   }
+
+  .session-refresh-button.is-refreshing svg {
+    animation: none;
+  }
 }
 
 .session-card.is-idle.is-finished {
@@ -662,7 +666,8 @@
   }
 }
 
-.session-focus-button {
+.session-focus-button,
+.session-refresh-button {
   align-items: center;
   background: transparent;
   border: none;
@@ -676,9 +681,32 @@
   width: 24px;
 }
 
-.session-focus-button:hover {
+.session-focus-button:hover,
+.session-refresh-button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ink-muted) 14%, transparent);
   color: var(--ink-primary);
+}
+
+.session-refresh-button:disabled {
+  cursor: default;
+}
+
+.session-refresh-button.is-refreshing {
+  color: var(--meter-accent);
+}
+
+.session-refresh-button.is-refreshing svg {
+  animation: session-refresh-spin 1s linear infinite;
+}
+
+@keyframes session-refresh-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .session-expand-button {

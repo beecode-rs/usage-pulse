@@ -2,6 +2,8 @@ import { config } from '#src/main/util/config'
 import { constant } from '#src/main/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
 
+type HttpMethod = 'GET' | 'POST'
+
 const requestJson = async (params: {
   body?: string
   headers: Record<string, string>
@@ -49,12 +51,13 @@ const resolveFailureMessage = async (params: { response: Response }): Promise<st
 export const httpUtil = {
   fetchJson: async (params: {
     headers?: Record<string, string>
+    method?: HttpMethod
     timeoutMs?: number
     url: string
   }): Promise<unknown> => {
-    const { headers = {}, timeoutMs = config.httpTimeoutMs, url } = params
+    const { headers = {}, method = 'GET', timeoutMs = config.httpTimeoutMs, url } = params
 
-    return await requestJson({ headers, method: 'GET', timeoutMs, url })
+    return await requestJson({ headers, method, timeoutMs, url })
   },
 
   isTimedOutError: (error: unknown): boolean => {

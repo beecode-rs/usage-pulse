@@ -19,6 +19,7 @@ import { SessionsOpenCodeParserService } from '#src/main/business/service/sessio
 import { SessionsOpenCodeQueryService } from '#src/main/business/service/sessions/opencode-query-service'
 import { SessionsParserService } from '#src/main/business/service/sessions/parser-service'
 import { SessionsProcessService } from '#src/main/business/service/sessions/process-service'
+import { sessionsSshServiceSingleton } from '#src/main/business/service/sessions/ssh-service-singleton'
 import { config } from '#src/main/util/config'
 import { constant } from '#src/main/util/constant'
 import { osUtil } from '#src/main/util/os-util'
@@ -80,6 +81,15 @@ export class _SessionsService {
       pid,
       platform: this._resolveFocusPlatform(),
     })
+  }
+
+  interruptSession(params: { hostId?: string; sessionId: string }): Promise<void> {
+    const { hostId, sessionId } = params
+    if (hostId !== undefined) {
+      return this._interruptRemoteSession({ hostId, sessionId })
+    }
+
+    return this._interruptLocalSession({ sessionId })
   }
 
   isFocusSupported(): Promise<boolean> {
@@ -422,17 +432,44 @@ export class _SessionsService {
 
   protected _resolveSshHost(params: { hostId: string }): SshHostConfig {
     const { hostId } = params
-    const host = settingsRepoSingleton()
-      .fetch()
-      .sshHosts.find((sshHost) => {
-        return sshHost.id === hostId
-      })
+    const host = this._findSshHost({ hostId })
 
     if (host === undefined) {
       throw new Error(`cannot focus the remote session: the ssh host '${hostId}' is no longer configured`)
     }
 
     return host
+  }
+
+  protected _findSshHost(params: { hostId: string }): SshHostConfig | undefined {
+    const { hostId } = params
+
+    return settingsRepoSingleton()
+      .fetch()
+      .sshHosts.find((sshHost) => {
+        return sshHost.id === hostId
+      })
+  }
+
+  protected _interruptLocalSession(params: { sessionId: string }): Promise<void> {
+    const { sessionId } = params
+
+    return this._openCodeQueryService.interruptSession({ sessionId })
+  }
+
+  protected async _interruptRemoteSession(params: { hostId: string; sessionId: string }): Promise<void> {
+    const { hostId, sessionId } = params
+    const host = this._findSshHost({ hostId })
+
+    if (host === undefined) {
+      throw new Error(`cannot stop the remote session: the ssh host '${hostId}' is no longer configured`)
+    }
+
+    await this._interruptHostSession({ host, sessionId })
+  }
+
+  protected _interruptHostSession(params: { host: SshHostConfig; sessionId: string }): Promise<void> {
+    return sessionsSshServiceSingleton().interruptSession(params)
   }
 
   protected async _focusLocalTmuxSession(params: {

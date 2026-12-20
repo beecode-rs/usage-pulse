@@ -8,6 +8,7 @@ import { SessionsSessionExpandButton } from '#src/renderer/src/ui-component/sess
 import { SessionsSessionFinishedPulse } from '#src/renderer/src/ui-component/sessions/session-finished-pulse'
 import { SessionsSessionFocusButton } from '#src/renderer/src/ui-component/sessions/session-focus-button'
 import { SessionsSessionOriginIcon } from '#src/renderer/src/ui-component/sessions/session-origin-icon'
+import { SessionsSessionRefreshButton } from '#src/renderer/src/ui-component/sessions/session-refresh-button'
 import { SessionsSessionStack } from '#src/renderer/src/ui-component/sessions/session-stack'
 import { SessionsSubagentsSection } from '#src/renderer/src/ui-component/sessions/session-subagents-section'
 import { SessionsSessionTranscriptChips } from '#src/renderer/src/ui-component/sessions/session-transcript-chips'
@@ -82,6 +83,12 @@ const resolveFocusButtonLabel = (params: { session: SessionInfo; title: string }
   }
 
   return `Focus terminal for ${title}`
+}
+
+const resolveRefreshButtonLabel = (params: { title: string }): string => {
+  const { title } = params
+
+  return `Refresh ${title}`
 }
 
 const renderTranscriptStat = (params: { label: string; value: string; valueTitle: string }): ReactElement => {
@@ -161,9 +168,11 @@ const renderTranscriptDetails = (params: {
 export const SessionsSessionCard = (props: {
   finishedAtMs?: number
   isExpanded: boolean
+  isRefreshing: boolean
   isSubagentsExpanded: boolean
   nowMs: number
   onFocus: () => void
+  onRefresh: () => void
   onToggle: () => void
   onToggleSubagents: () => void
   pulseMs: number
@@ -172,9 +181,11 @@ export const SessionsSessionCard = (props: {
   const {
     finishedAtMs,
     isExpanded,
+    isRefreshing,
     isSubagentsExpanded,
     nowMs,
     onFocus,
+    onRefresh,
     onToggle,
     onToggleSubagents,
     pulseMs,
@@ -215,6 +226,11 @@ export const SessionsSessionCard = (props: {
             <span className={statusPresentation.dotClassName} />
             {statusPresentation.label}
           </span>
+          <SessionsSessionRefreshButton
+            isRefreshing={isRefreshing}
+            label={resolveRefreshButtonLabel({ title: sessionTitle })}
+            onClick={onRefresh}
+          />
           {(session.pid !== undefined || session.hostId !== undefined || session.cwd !== '') && (
             <SessionsSessionFocusButton
               label={resolveFocusButtonLabel({ session, title: sessionTitle })}

@@ -8,6 +8,7 @@ export enum IpcChannelMapper {
   SESSIONS_GET_FOCUS_SUPPORT = 'sessions:get-focus-support',
   SESSIONS_GET_SNAPSHOT = 'sessions:get-snapshot',
   SESSIONS_INSTALL_FOCUS_TOOL = 'sessions:install-focus-tool',
+  SESSIONS_INTERRUPT = 'sessions:interrupt',
   SESSIONS_LIST = 'sessions:list',
   SESSIONS_TEST_SSH_HOST = 'sessions:test-ssh-host',
   SESSIONS_UPDATE = 'sessions:update',

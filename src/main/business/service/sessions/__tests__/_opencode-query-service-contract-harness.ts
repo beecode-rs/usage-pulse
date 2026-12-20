@@ -6,12 +6,18 @@ import { vi } from 'vitest'
 import { sortedJsonUtil } from '#src/main/business/service/sessions/__tests__/_sorted-json-util'
 import { SessionsOpenCodeQueryService } from '#src/main/business/service/sessions/opencode-query-service'
 import { constant } from '#src/main/util/constant'
+import { errorUtil } from '#src/shared/util/error-util'
 
-type FetchJsonParams = { headers?: Record<string, string>; timeoutMs?: number; url: string }
+type FetchJsonParams = {
+  headers?: Record<string, string>
+  method?: string
+  timeoutMs?: number
+  url: string
+}
 
 const httpUtilFetchJsonState = vi.hoisted(
   (): {
-    calls: { authorization: string; timeoutMs: number | undefined; url: string }[]
+    calls: { authorization: string; method: string; timeoutMs: number | undefined; url: string }[]
     rejectedPathnames: string[]
     responsesByPathname: Record<string, unknown>
   } => {
@@ -49,6 +55,7 @@ vi.mock('#src/main/util/http-util', () => {
 
         httpUtilFetchJsonState.calls.push({
           authorization: params.headers?.Authorization ?? '',
+          method: params.method ?? 'GET',
           timeoutMs: params.timeoutMs,
           url: params.url,
         })
@@ -72,6 +79,19 @@ type FetchSessionsOutcome = {
   sessionsJson?: string
 }
 
+type InterruptSessionOutcome = {
+  errorMessage?: string
+  fetchCalls: string[]
+  isPosted: boolean
+  resolved: 'done' | 'error'
+}
+
+type InterruptSessionScenario = {
+  rejectInterruptPath?: boolean
+  serviceFileContent?: string
+  sessionId: string
+}
+
 type FetchSessionsScenario = {
   activeResponse?: unknown
   formResponse?: unknown
@@ -83,6 +103,12 @@ type FetchSessionsScenario = {
   serviceFileContent?: string
   sessionsResponse?: unknown
   useXdgStateHome?: boolean
+}
+
+const resolveInterruptPathname = (params: { sessionId: string }): string => {
+  const { sessionId } = params
+
+  return `${constant.sessions.opencodeQuery.sessionPathPrefix}/${sessionId}${constant.sessions.opencodeQuery.interruptPathSuffix}`
 }
 
 const restoreHomeEnvironment = (params: { home: string | undefined; userProfile: string | undefined }): void => {
@@ -104,9 +130,11 @@ const restoreHomeEnvironment = (params: { home: string | undefined; userProfile:
 const resetHttpUtilState = (params: {
   activeResponse: unknown
   formResponse: unknown
+  interruptSessionId?: string
   missingSessionResponses: Record<string, unknown> | undefined
   permissionResponse: unknown
   rejectActivePath: boolean
+  rejectInterruptPath: boolean
   rejectMissingSessionIds: string[]
   rejectSessionsPath: boolean
   sessionsResponse: unknown
@@ -114,9 +142,11 @@ const resetHttpUtilState = (params: {
   const {
     activeResponse,
     formResponse,
+    interruptSessionId,
     missingSessionResponses,
     permissionResponse,
     rejectActivePath,
+    rejectInterruptPath,
     rejectMissingSessionIds,
     rejectSessionsPath,
     sessionsResponse,
@@ -125,6 +155,10 @@ const resetHttpUtilState = (params: {
 
   if (rejectActivePath) {
     rejectedPathnames.push(constant.sessions.opencodeQuery.activePath)
+  }
+
+  if (rejectInterruptPath && interruptSessionId !== undefined) {
+    rejectedPathnames.push(resolveInterruptPathname({ sessionId: interruptSessionId }))
   }
 
   if (rejectSessionsPath) {
@@ -187,6 +221,12 @@ const resolveFetchCallSummaries = (): string[] => {
     .map((call) => {
       return `${call.url} | ${call.authorization} | ${String(call.timeoutMs)}`
     })
+}
+
+const resolveIsPosted = (): boolean => {
+  return httpUtilFetchJsonState.calls.every((call) => {
+    return call.method === 'POST'
+  })
 }
 
 const resolveQueryService = (params: { homeDir: string; useDefaultHome: boolean }): SessionsOpenCodeQueryService => {
@@ -260,6 +300,7 @@ const runFetchSessionsScenario = async (params: {
     missingSessionResponses,
     permissionResponse,
     rejectActivePath: rejectActivePath === true,
+    rejectInterruptPath: false,
     rejectMissingSessionIds: rejectMissingSessionIds ?? [],
     rejectSessionsPath: rejectSessionsPath === true,
     sessionsResponse,
@@ -306,11 +347,52 @@ const runFetchSessionsScenario = async (params: {
   }
 }
 
+const runInterruptSessionScenario = async (params: InterruptSessionScenario): Promise<InterruptSessionOutcome> => {
+  const { rejectInterruptPath, serviceFileContent, sessionId } = params
+  const tempHomeDir = await mkdtemp(join(tmpdir(), 'usage-pulse-opencode-interrupt-'))
+
+  resetHttpUtilState({
+    activeResponse: undefined,
+    formResponse: undefined,
+    interruptSessionId: sessionId,
+    missingSessionResponses: undefined,
+    permissionResponse: undefined,
+    rejectActivePath: false,
+    rejectInterruptPath: rejectInterruptPath === true,
+    rejectMissingSessionIds: [],
+    rejectSessionsPath: false,
+    sessionsResponse: undefined,
+  })
+  configState.xdgStateHome = undefined
+
+  if (serviceFileContent !== undefined) {
+    await writeServiceFile({ homeDir: tempHomeDir, serviceFileContent, xdgStateHome: undefined })
+  }
+
+  try {
+    await new SessionsOpenCodeQueryService({ homeDir: tempHomeDir }).interruptSession({ sessionId })
+
+    return { fetchCalls: resolveFetchCallSummaries(), isPosted: resolveIsPosted(), resolved: 'done' }
+  } catch (error) {
+    return {
+      errorMessage: errorUtil.resolveMessage(error).replaceAll(tempHomeDir, '<home>'),
+      fetchCalls: resolveFetchCallSummaries(),
+      isPosted: resolveIsPosted(),
+      resolved: 'error',
+    }
+  } finally {
+    await rm(tempHomeDir, { force: true, recursive: true })
+  }
+}
+
 export const sessionsOpenCodeQueryServiceContractHarness = {
   fetchSessions: async (params: FetchSessionsScenario): Promise<FetchSessionsOutcome> => {
     return await runFetchSessionsScenario({ scenario: params, useDefaultHome: false })
   },
   fetchSessionsUsingDefaultHome: async (params: FetchSessionsScenario): Promise<FetchSessionsOutcome> => {
     return await runFetchSessionsScenario({ scenario: params, useDefaultHome: true })
+  },
+  interruptSession: async (params: InterruptSessionScenario): Promise<InterruptSessionOutcome> => {
+    return await runInterruptSessionScenario(params)
   },
 }

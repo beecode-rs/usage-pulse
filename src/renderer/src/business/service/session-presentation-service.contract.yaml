@@ -26,7 +26,10 @@
 # input keys after the call, which proves the input Set was not mutated). The
 # five value helpers are re-exposed by the harness as direct references to the
 # service's own functions, so their terms exercise the service without any
-# wrapping.
+# wrapping. resolveInactivityLabel, the sixth of them, formats the time since a
+# session's last recorded activity with dateUtil.formatDuration, reading
+# "under 1m" for a session without recorded activity or with a last activity
+# in the future.
 subject: sessionPresentationServiceContractHarness
 module: ./__tests__/_session-presentation-service-contract-harness.js
 subjectType: function
@@ -753,3 +756,57 @@ methods:
           - nowMs: 500000
             startedAt: 1000000
         result: 'up under 1m'
+  resolveInactivityLabel:
+    terms:
+      # Thirty minutes without activity.
+      - params:
+          - nowMs: 1797626308767
+            session: &quietWaitingSession
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result: 30m
+      # Two hours: the hours branch with a zero minutes part.
+      - params:
+          - nowMs: 1797631708767
+            session: *quietWaitingSession
+        result: 2h 0m
+      # A day and a half: the days branch.
+      - params:
+          - nowMs: 1797757200000
+            session: *quietWaitingSession
+        result: 1d 12h
+      # A session without recorded activity has no measurable inactivity.
+      - params:
+          - nowMs: 1797631708767
+            session:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: fresh session
+              provider: opencode
+              sessionId: ses_fresh000000000000000000
+              startedAt: 1797631708000
+              status: busy
+        result: under 1m
+      # A last activity in the future (clock skew) is clamped to zero.
+      - params:
+          - nowMs: 1797624000000
+            session: *quietWaitingSession
+        result: under 1m

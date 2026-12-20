@@ -71,6 +71,9 @@ const usageApi: UsageApiClient = {
   installSessionFocusTool: (): Promise<void> => {
     return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_INSTALL_FOCUS_TOOL)
   },
+  interruptSession: (params: { hostId?: string; sessionId: string }): Promise<void> => {
+    return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_INTERRUPT, params)
+  },
   isSessionFocusSupported: (): Promise<boolean> => {
     return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_GET_FOCUS_SUPPORT)
   },

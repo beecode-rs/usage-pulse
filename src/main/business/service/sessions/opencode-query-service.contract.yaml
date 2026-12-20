@@ -41,6 +41,14 @@
 # home at its own temp dir and plants a decoy service.json under the default
 # <home>/.local/state path, so the winning url and password prove the XDG
 # file is the one being read.
+#
+# interruptSession (the stop behind the per-session refresh button) reads the
+# same service file and sends exactly one POST to the session's interrupt path
+# (/api/session/<id>/interrupt) with the same Basic header and timeout; the
+# harness reports isPosted true when every recorded call was a POST. A rejected
+# request and a missing service file both reject with a message that names the
+# session, and the missing file rejects before any fetch happens (the harness
+# swaps the temp home dir for <home> in that message).
 subject: sessionsOpenCodeQueryServiceContractHarness
 module: ./__tests__/_opencode-query-service-contract-harness.js
 subjectType: function
@@ -768,3 +776,36 @@ methods:
         result:
           fetchCalls: []
           resolved: 'undefined'
+  interruptSession:
+    terms:
+      # A valid service.json sends one POST to the session's interrupt path
+      # with the same Basic header and timeout as the queries.
+      - params:
+          - serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionId: ses_e96acc339ffegA84VkCje3KC7g
+        result:
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/interrupt | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          isPosted: true
+          resolved: done
+      # A rejected interrupt request surfaces as a wrapped error naming the
+      # session and carrying the request failure.
+      - params:
+          - rejectInterruptPath: true
+            serviceFileContent: '{"url":"http://127.0.0.1:49374","password":"test-password-123"}'
+            sessionId: ses_e96acc339ffegA84VkCje3KC7g
+        result:
+          errorMessage: "stopping the local OpenCode session 'ses_e96acc339ffegA84VkCje3KC7g' failed: request to http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/interrupt failed: simulated request failure"
+          fetchCalls:
+            - 'http://127.0.0.1:49374/api/session/ses_e96acc339ffegA84VkCje3KC7g/interrupt | Basic b3BlbmNvZGU6dGVzdC1wYXNzd29yZC0xMjM= | 10000'
+          isPosted: true
+          resolved: error
+      # A missing service.json rejects before any fetch happens, with the file
+      # error wrapped in the message that names the session.
+      - params:
+          - sessionId: ses_e96acc339ffegA84VkCje3KC7g
+        result:
+          errorMessage: "stopping the local OpenCode session 'ses_e96acc339ffegA84VkCje3KC7g' failed: ENOENT: no such file or directory, open '<home>/.local/state/opencode/service.json'"
+          fetchCalls: []
+          isPosted: true
+          resolved: error
