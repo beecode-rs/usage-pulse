@@ -180,26 +180,26 @@ methods:
           - 4
   triggerTrackerOutcome:
     terms:
-      # A trigger prompt that exits cleanly: the tracker's prompt and model become
-      # one shell command, the snapshot announces the run (isTriggering true, then
-      # false when it ends) and the tracker is polled once right after so the fresh
-      # window shows without waiting for the next interval. The snapshots emitted
+      # A trigger prompt that exits cleanly: the tracker's own provider sends the
+      # prompt (the Claude CLI for Claude, the z.ai chat API for z.ai), the
+      # snapshot announces the run (isTriggering true, then false when it ends)
+      # and the tracker is polled once right after so the fresh window shows
+      # without waiting for the next interval. The snapshots emitted
       # while that poll runs still read isTriggering false. A second call during
       # the same run is ignored, so one click fires exactly one prompt. No
-      # snapshot carries a trigger error: the command's own output is not an error.
+      # snapshot carries a trigger error: the prompt's own reply is not an error.
       - params:
           - exitCode: 0
             isTimedOut: false
             output: Claude
             trackerId: scenario-tracker
         result:
-          commandsRun:
-            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
           emittedIsTriggering: [true, false, false, false]
           emittedTriggerErrorMessages: [!undefined, !undefined, !undefined, !undefined]
           isFirstResultReturned: true
           isSecondResultReturned: false
           pollCount: 1
+          triggeredTrackerIds: [scenario-tracker]
       # A trigger prompt that fails: the run is announced and ended the same way,
       # the result still reaches the caller (the card shows why it failed) and no
       # poll follows. The snapshot that ends the run carries the failure sentence,
@@ -210,8 +210,6 @@ methods:
             output: 'zsh: command not found: claude'
             trackerId: scenario-tracker
         result:
-          commandsRun:
-            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
           emittedIsTriggering: [true, false]
           emittedTriggerErrorMessages:
             - !undefined
@@ -219,6 +217,7 @@ methods:
           isFirstResultReturned: true
           isSecondResultReturned: false
           pollCount: 0
+          triggeredTrackerIds: [scenario-tracker]
       # A trigger prompt that times out reports the timeout, never the exit code.
       - params:
           - exitCode: 124
@@ -226,8 +225,6 @@ methods:
             output: ''
             trackerId: scenario-tracker
         result:
-          commandsRun:
-            - "claude -p 'what is your name, only name' --model 'glm-5.3-flash'"
           emittedIsTriggering: [true, false]
           emittedTriggerErrorMessages:
             - !undefined
@@ -235,6 +232,7 @@ methods:
           isFirstResultReturned: true
           isSecondResultReturned: false
           pollCount: 0
+          triggeredTrackerIds: [scenario-tracker]
       # An unknown tracker (for example one removed while its card was still on
       # screen) runs nothing, announces nothing and returns no result.
       - params:
@@ -243,12 +241,12 @@ methods:
             output: ''
             trackerId: missing-tracker
         result:
-          commandsRun: []
           emittedIsTriggering: []
           emittedTriggerErrorMessages: []
           isFirstResultReturned: false
           isSecondResultReturned: false
           pollCount: 0
+          triggeredTrackerIds: []
   triggerTrackerOutcomeAfterRetry:
     terms:
       # A failed run leaves its sentence on every snapshot until the next trigger

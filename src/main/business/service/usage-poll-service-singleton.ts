@@ -5,7 +5,6 @@ import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-sin
 import { UsageSnapshotRepo } from '#src/main/business/repo/usage-snapshot-repo'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
 import { ClaudeSystemAccessTokenService } from '#src/main/business/service/claude-system-access-token-service'
-import { TriggerCommandService } from '#src/main/business/service/trigger-command-service'
 import { UsageProviderClaude } from '#src/main/business/service/usage-provider/claude'
 import { type UsageProvider } from '#src/main/business/service/usage-provider/index'
 import { UsageProviderZai } from '#src/main/business/service/usage-provider/zai'
@@ -51,7 +50,6 @@ export class _UsagePollService {
   protected readonly _snapshotRepo = new UsageSnapshotRepo()
   protected readonly _trackerRefreshIntervalService = new TrackerRefreshIntervalService()
   protected readonly _trackerTriggerService = new TrackerTriggerService()
-  protected readonly _triggerCommandService = new TriggerCommandService()
 
   async start(): Promise<void> {
     this._settings = this._settingsRepo.fetch()
@@ -184,9 +182,7 @@ export class _UsagePollService {
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
 
     try {
-      const triggerResult = await this._runTriggerCommand({
-        command: this._trackerTriggerService.resolveCommand({ tracker }),
-      })
+      const triggerResult = await this._runProviderTrigger({ tracker })
       this._storeTriggerErrorMessage({ tracker, triggerResult })
 
       return triggerResult
@@ -196,10 +192,10 @@ export class _UsagePollService {
     }
   }
 
-  protected _runTriggerCommand(params: { command: string }): Promise<TrackerTriggerResult> {
-    const { command } = params
+  protected _runProviderTrigger(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
+    const { tracker } = params
 
-    return this._triggerCommandService.run({ command, timeoutMs: constant.trackerTrigger.timeoutMs })
+    return this._providers[tracker.providerId].triggerWindow({ tracker })
   }
 
   protected _storeTriggerErrorMessage(params: { tracker: TrackerConfig; triggerResult: TrackerTriggerResult }): void {

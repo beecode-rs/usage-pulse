@@ -9,16 +9,20 @@ const fiveHourWindowMs = 5 * 60 * 60 * 1000
 
 const trackerTriggerDefaultPrompt = 'what is your name, only name'
 
-const trackerTriggerCommandTemplate = 'claude -p {prompt} --model {model}'
+const trackerTriggerClaudeCommandTemplate = 'claude -p {prompt} --model {model}'
+
+const trackerTriggerZaiChatCompletionsUrl = 'https://api.z.ai/api/coding/paas/v4/chat/completions'
+
+const trackerTriggerZaiRequestTemplate = `POST ${trackerTriggerZaiChatCompletionsUrl} with model {model} and prompt {prompt}`
 
 const trackerTriggerDefaultsByProviderId: Record<ProviderIdMapper, TrackerTriggerDefaults> = {
   [ProviderIdMapper.CLAUDE]: {
-    commandTemplate: trackerTriggerCommandTemplate,
+    commandTemplate: trackerTriggerClaudeCommandTemplate,
     defaultModel: 'haiku',
     defaultPrompt: trackerTriggerDefaultPrompt,
   },
   [ProviderIdMapper.ZAI]: {
-    commandTemplate: trackerTriggerCommandTemplate,
+    commandTemplate: trackerTriggerZaiRequestTemplate,
     defaultModel: 'glm-5.3-flash',
     defaultPrompt: trackerTriggerDefaultPrompt,
   },
@@ -148,6 +152,7 @@ export const constant = {
     defaultsByProviderId: trackerTriggerDefaultsByProviderId,
     placeholderRegex: /\{(prompt|model)\}/g,
     timeoutMs: 60_000,
+    zaiChatCompletionsUrl: trackerTriggerZaiChatCompletionsUrl,
   },
   trackerWorkHours: {
     default: {

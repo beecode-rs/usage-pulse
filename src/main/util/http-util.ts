@@ -1,5 +1,50 @@
 import { config } from '#src/main/util/config'
+import { constant } from '#src/main/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
+
+const requestJson = async (params: {
+  body?: string
+  headers: Record<string, string>
+  method: 'GET' | 'POST'
+  timeoutMs: number
+  url: string
+}): Promise<unknown> => {
+  const { body, headers, method, timeoutMs, url } = params
+  const abortController = new AbortController()
+
+  const timeoutId = setTimeout(() => {
+    abortController.abort()
+  }, timeoutMs)
+
+  try {
+    const response = await fetch(url, { body, headers, method, signal: abortController.signal })
+
+    if (!response.ok) {
+      throw Object.assign(new Error(await resolveFailureMessage({ response })), { status: response.status })
+    }
+
+    return await response.json()
+  } catch (error) {
+    throw Object.assign(new Error(`request to ${url} failed: ${errorUtil.resolveMessage(error)}`), {
+      isTimedOut: abortController.signal.aborted,
+      status: (error as { status?: unknown }).status,
+    })
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+const resolveFailureMessage = async (params: { response: Response }): Promise<string> => {
+  const { response } = params
+  const statusMessage = `request failed with status ${String(response.status)} ${response.statusText}`
+  const responseText = (await response.text().catch(() => '')).trim()
+
+  if (responseText === '') {
+    return statusMessage
+  }
+
+  return `${statusMessage}: ${responseText.slice(0, constant.http.errorBodyMaxLength)}`
+}
 
 export const httpUtil = {
   fetchJson: async (params: {
@@ -8,29 +53,29 @@ export const httpUtil = {
     url: string
   }): Promise<unknown> => {
     const { headers = {}, timeoutMs = config.httpTimeoutMs, url } = params
-    const abortController = new AbortController()
 
-    const timeoutId = setTimeout(() => {
-      abortController.abort()
-    }, timeoutMs)
+    return await requestJson({ headers, method: 'GET', timeoutMs, url })
+  },
 
-    try {
-      const response = await fetch(url, { headers, signal: abortController.signal })
+  isTimedOutError: (error: unknown): boolean => {
+    return (error as { isTimedOut?: unknown } | undefined)?.isTimedOut === true
+  },
 
-      if (!response.ok) {
-        throw Object.assign(new Error(`request failed with status ${String(response.status)} ${response.statusText}`), {
-          status: response.status,
-        })
-      }
+  postJson: async (params: {
+    body: unknown
+    headers?: Record<string, string>
+    timeoutMs?: number
+    url: string
+  }): Promise<unknown> => {
+    const { body, headers = {}, timeoutMs = config.httpTimeoutMs, url } = params
 
-      return await response.json()
-    } catch (error) {
-      throw Object.assign(new Error(`request to ${url} failed: ${errorUtil.resolveMessage(error)}`), {
-        status: (error as { status?: unknown }).status,
-      })
-    } finally {
-      clearTimeout(timeoutId)
-    }
+    return await requestJson({
+      body: JSON.stringify(body),
+      headers: { ...headers, ['Content-Type']: 'application/json' },
+      method: 'POST',
+      timeoutMs,
+      url,
+    })
   },
 
   resolveErrorStatus: (error: unknown): number | undefined => {

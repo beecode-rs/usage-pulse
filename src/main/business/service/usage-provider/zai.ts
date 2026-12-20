@@ -5,8 +5,11 @@ import { type UsageProvider } from '#src/main/business/service/usage-provider/in
 import { httpUtil } from '#src/main/util/http-util'
 import { objectUtil } from '#src/main/util/object-util'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
+import type { TrackerConfig } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageWindow } from '#src/shared/business/model/usage-model'
 import { constant } from '#src/shared/util/constant'
+import { errorUtil } from '#src/shared/util/error-util'
 
 const limitNextResetTimeSchema = z
   .union([z.string(), z.number()])
@@ -48,6 +51,15 @@ const limitRecordsSchema = z.array(z.unknown()).transform((limits) => {
   }, [])
 })
 
+const chatCompletionReplySchema = z
+  .object({
+    choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1),
+  })
+  .transform((chatCompletion) => {
+    return chatCompletion.choices[0]?.message.content ?? ''
+  })
+  .catch('')
+
 export class UsageProviderZai implements UsageProvider {
   protected readonly _quotaLimitUrl = 'https://api.z.ai/api/monitor/usage/quota/limit'
 
@@ -66,6 +78,52 @@ export class UsageProviderZai implements UsageProvider {
     const limits = this._extractLimits({ raw: rawQuota })
 
     return this._buildWindows({ limits })
+  }
+
+  async triggerWindow(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
+    const { tracker } = params
+    const startedAt = Date.now()
+
+    if (tracker.accessToken === '') {
+      return this._buildFailedTriggerResult({ output: 'z.ai access token is not set', startedAt })
+    }
+
+    try {
+      const rawChatCompletion = await httpUtil.postJson({
+        body: {
+          messages: [{ content: tracker.triggerPrompt, role: 'user' }],
+          model: tracker.triggerModel,
+          stream: false,
+        },
+        headers: { ['Authorization']: `Bearer ${tracker.accessToken}` },
+        timeoutMs: constant.trackerTrigger.timeoutMs,
+        url: constant.trackerTrigger.zaiChatCompletionsUrl,
+      })
+
+      return {
+        durationMs: Date.now() - startedAt,
+        exitCode: 0,
+        isTimedOut: false,
+        output: chatCompletionReplySchema.parse(rawChatCompletion),
+      }
+    } catch (error) {
+      if (httpUtil.isTimedOutError(error)) {
+        return {
+          durationMs: Date.now() - startedAt,
+          exitCode: constant.scheduleTrigger.run.exitCodeTimedOut,
+          isTimedOut: true,
+          output: '',
+        }
+      }
+
+      return this._buildFailedTriggerResult({ output: errorUtil.resolveMessage(error), startedAt })
+    }
+  }
+
+  protected _buildFailedTriggerResult(params: { output: string; startedAt: number }): TrackerTriggerResult {
+    const { output, startedAt } = params
+
+    return { durationMs: Date.now() - startedAt, exitCode: 1, isTimedOut: false, output }
   }
 
   protected _extractLimits(params: { raw: unknown }): z.infer<typeof limitRecordSchema>[] {

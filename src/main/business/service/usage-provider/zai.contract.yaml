@@ -184,3 +184,119 @@ methods:
               resetAt: 1789495200000
               usedPercent: 0
               windowMs: 18000000
+  triggerWindow:
+    terms:
+      # The trigger prompt goes straight to the z.ai coding plan chat API with
+      # the tracker's own token and model, never through the Claude CLI. A
+      # reply counts as success and its text becomes the run output.
+      - params:
+          - accessToken: zai-token
+            postJsonOutcome:
+              response:
+                choices:
+                  - message:
+                      content: GLM
+            triggerModel: glm-5.3-flash
+            triggerPrompt: what is your name, only name
+        result:
+          requests:
+            - body:
+                messages:
+                  - content: what is your name, only name
+                    role: user
+                model: glm-5.3-flash
+                stream: false
+              headers:
+                Authorization: Bearer zai-token
+              timeoutMs: 60000
+              url: https://api.z.ai/api/coding/paas/v4/chat/completions
+          result:
+            exitCode: 0
+            isTimedOut: false
+            output: GLM
+      # A successful response without a readable reply is still a success: the
+      # request alone opens the window.
+      - params:
+          - accessToken: zai-token
+            postJsonOutcome:
+              response: {}
+            triggerModel: glm-5.3-flash
+            triggerPrompt: hi
+        result:
+          requests:
+            - body:
+                messages:
+                  - content: hi
+                    role: user
+                model: glm-5.3-flash
+                stream: false
+              headers:
+                Authorization: Bearer zai-token
+              timeoutMs: 60000
+              url: https://api.z.ai/api/coding/paas/v4/chat/completions
+          result:
+            exitCode: 0
+            isTimedOut: false
+            output: ''
+      # A rejected request (an unknown model, a bad token) fails with the
+      # request error as the output, so the card shows why.
+      - params:
+          - accessToken: zai-token
+            postJsonOutcome:
+              errorMessage: 'request failed with status 400 Bad Request: unknown model'
+              isTimedOut: false
+            triggerModel: glm-nope
+            triggerPrompt: hi
+        result:
+          requests:
+            - body:
+                messages:
+                  - content: hi
+                    role: user
+                model: glm-nope
+                stream: false
+              headers:
+                Authorization: Bearer zai-token
+              timeoutMs: 60000
+              url: https://api.z.ai/api/coding/paas/v4/chat/completions
+          result:
+            exitCode: 1
+            isTimedOut: false
+            output: 'request failed with status 400 Bad Request: unknown model'
+      # A request aborted by the trigger timeout reports the timeout exit code.
+      - params:
+          - accessToken: zai-token
+            postJsonOutcome:
+              errorMessage: 'request to https://api.z.ai failed: This operation was aborted'
+              isTimedOut: true
+            triggerModel: glm-5.3-flash
+            triggerPrompt: hi
+        result:
+          requests:
+            - body:
+                messages:
+                  - content: hi
+                    role: user
+                model: glm-5.3-flash
+                stream: false
+              headers:
+                Authorization: Bearer zai-token
+              timeoutMs: 60000
+              url: https://api.z.ai/api/coding/paas/v4/chat/completions
+          result:
+            exitCode: 124
+            isTimedOut: true
+            output: ''
+      # A tracker without a token sends nothing and says what is missing.
+      - params:
+          - accessToken: ''
+            postJsonOutcome:
+              response: {}
+            triggerModel: glm-5.3-flash
+            triggerPrompt: hi
+        result:
+          requests: []
+          result:
+            exitCode: 1
+            isTimedOut: false
+            output: z.ai access token is not set

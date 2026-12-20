@@ -71,6 +71,10 @@ class StubClaudeUsageProvider implements UsageProvider {
     return ProviderIdMapper.CLAUDE
   }
 
+  triggerWindow(): Promise<TrackerTriggerResult> {
+    return Promise.resolve({ durationMs: 0, exitCode: 0, isTimedOut: false, output: '' })
+  }
+
   protected _resolveFirstCallError(): Error {
     return Object.assign(new Error(`request failed with status ${String(this.firstCallErrorStatus)} Unauthorized`), {
       status: this.firstCallErrorStatus,
@@ -103,7 +107,7 @@ class TokenRefreshProbeService extends _UsagePollService {
 class TriggerProbeUsagePollService extends ProbeUsagePollService {
   readonly emittedIsTriggering: boolean[] = []
   readonly emittedTriggerErrorMessages: (string | undefined)[] = []
-  readonly triggerCommands: string[] = []
+  readonly triggeredTrackerIds: string[] = []
   triggerExitCode = 0
   triggerIsTimedOut = false
   triggerOutput = ''
@@ -129,9 +133,9 @@ class TriggerProbeUsagePollService extends ProbeUsagePollService {
     this.observationSubscription?.unsubscribe()
   }
 
-  protected override _runTriggerCommand(params: { command: string }): Promise<TrackerTriggerResult> {
-    const { command } = params
-    this.triggerCommands.push(command)
+  protected override _runProviderTrigger(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
+    const { tracker } = params
+    this.triggeredTrackerIds.push(tracker.id)
 
     return Promise.resolve({
       durationMs: 0,
@@ -519,12 +523,12 @@ export const usagePollServiceContractHarness = {
     output: string
     trackerId: string
   }): Promise<{
-    commandsRun: string[]
     emittedIsTriggering: boolean[]
     emittedTriggerErrorMessages: (string | undefined)[]
     isFirstResultReturned: boolean
     isSecondResultReturned: boolean
     pollCount: number
+    triggeredTrackerIds: string[]
   }> {
     const { exitCode, isTimedOut, output, trackerId } = params
 
@@ -539,12 +543,12 @@ export const usagePollServiceContractHarness = {
         ])
 
         return {
-          commandsRun: service.triggerCommands,
           emittedIsTriggering: service.emittedIsTriggering,
           emittedTriggerErrorMessages: service.emittedTriggerErrorMessages,
           isFirstResultReturned: firstTriggerResult !== undefined,
           isSecondResultReturned: secondTriggerResult !== undefined,
           pollCount: service.readPollCount(),
+          triggeredTrackerIds: service.triggeredTrackerIds,
         }
       },
     })

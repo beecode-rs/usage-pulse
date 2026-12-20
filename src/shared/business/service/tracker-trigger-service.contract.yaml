@@ -1,6 +1,7 @@
 # Contract for TrackerTriggerService, the one place that knows how a tracker's
-# trigger prompt becomes a shell command and how a finished run reads for the
-# user. resolveCommand fills the provider's command template with the tracker's
+# trigger prompt reads as the command the trigger button runs (the Claude CLI
+# command, or the z.ai chat request) and how a finished run reads for the
+# user. resolveCommand fills the provider's template with the tracker's
 # prompt and model, each wrapped as a single-quoted shell word so quotes and
 # special characters in a prompt cannot break (or inject into) the command line.
 # isOk and resolveErrorMessage turn the exit code, the timeout flag and the
@@ -49,7 +50,8 @@ methods:
               triggerModel: haiku
               triggerPrompt: what is your name, only name
         result: claude -p 'what is your name, only name' --model 'haiku'
-      # The z.ai defaults resolve through the same template with the z.ai
+      # The z.ai defaults never touch the Claude CLI: they describe the chat
+      # request sent straight to the z.ai coding plan API with the z.ai
       # smallest model.
       - constructorParams: []
         params:
@@ -57,7 +59,9 @@ methods:
               providerId: zai
               triggerModel: glm-5.3-flash
               triggerPrompt: what is your name, only name
-        result: claude -p 'what is your name, only name' --model 'glm-5.3-flash'
+        result: >-
+          POST https://api.z.ai/api/coding/paas/v4/chat/completions with model
+          'glm-5.3-flash' and prompt 'what is your name, only name'
       # A custom prompt and model land in the same positions.
       - constructorParams: []
         params:

@@ -1,12 +1,16 @@
 import { z } from 'zod'
 
 import { clampedPercentSchema } from '#src/main/business/schema/usage-provider-schema'
+import { TriggerCommandService } from '#src/main/business/service/trigger-command-service'
 import { type UsageProvider } from '#src/main/business/service/usage-provider/index'
 import { httpUtil } from '#src/main/util/http-util'
 import { objectUtil } from '#src/main/util/object-util'
 import { validationUtil } from '#src/main/util/validation-util'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
+import type { TrackerConfig } from '#src/shared/business/model/settings-model'
+import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageWindow } from '#src/shared/business/model/usage-model'
+import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 import { constant } from '#src/shared/util/constant'
 
 const resetsAtSchema = z
@@ -41,6 +45,8 @@ const usageResponseSchema = z.object({
 })
 
 export class UsageProviderClaude implements UsageProvider {
+  protected readonly _triggerCommandService = new TriggerCommandService()
+  protected readonly _trackerTriggerService = new TrackerTriggerService()
   protected readonly _usageUrl = 'https://api.anthropic.com/api/oauth/usage'
 
   getProviderId(): ProviderIdMapper {
@@ -59,6 +65,15 @@ export class UsageProviderClaude implements UsageProvider {
     const usageResponse = this._parseUsageResponse({ raw: rawUsage })
 
     return this._buildWindows({ usageResponse })
+  }
+
+  async triggerWindow(params: { tracker: TrackerConfig }): Promise<TrackerTriggerResult> {
+    const { tracker } = params
+
+    return await this._triggerCommandService.run({
+      command: this._trackerTriggerService.resolveCommand({ tracker }),
+      timeoutMs: constant.trackerTrigger.timeoutMs,
+    })
   }
 
   protected _parseUsageResponse(params: { raw: unknown }): z.infer<typeof usageResponseSchema> {

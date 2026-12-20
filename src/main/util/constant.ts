@@ -152,6 +152,9 @@ end run`
 export const constant = {
   appBundleRegex: /^(?:-)?(.*?\/[^/]+\.app)\//,
   digitsOnlyRegex: /^\d+$/,
+  http: {
+    errorBodyMaxLength: 300,
+  },
   linuxProcDir: '/proc',
   lsofPidLineRegex: /^p(\d+)$/,
   processLineRegex: /^\s*(\d+)\s+(.+)$/,
