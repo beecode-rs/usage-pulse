@@ -10,6 +10,9 @@ export const sessionsClientService = {
   installSessionFocusTool: (): Promise<void> => {
     return window.usageApi.installSessionFocusTool()
   },
+  interruptSession: (params: { hostId?: string; sessionId: string }): Promise<void> => {
+    return window.usageApi.interruptSession(params)
+  },
   isSessionFocusSupported: (): Promise<boolean> => {
     return window.usageApi.isSessionFocusSupported()
   },

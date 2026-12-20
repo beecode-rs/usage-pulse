@@ -27,6 +27,7 @@ export class SessionsServiceContractHarness extends _SessionsService {
   macOsTmuxClientBundlePathByTty: Record<string, string> = {}
   openCodeSessions: SessionInfo[] | undefined
   readonly companionFocusCalls: { host?: SshHostConfig; sessionName: string }[] = []
+  readonly localInterruptCalls: string[] = []
   readonly localPidByCwdResolveCalls: { cwd: string }[] = []
   readonly localTmuxSessionResolveCalls: { cwd: string; name?: string; pid?: number }[] = []
   readonly macOsBundleActivateCalls: { bundlePath: string }[] = []
@@ -34,7 +35,9 @@ export class SessionsServiceContractHarness extends _SessionsService {
   readonly macOsTabFocusCalls: { cwd: string; matchRank: number }[] = []
   readonly macOsTtyFocusCalls: { sessionTty: string }[] = []
   readonly macOsWindowFocusCalls: { bundlePath: string; cwd: string }[] = []
+  readonly remoteInterruptCalls: { host: SshHostConfig; sessionId: string }[] = []
   readonly remoteTmuxSessionResolveCalls: { cwd: string; host: SshHostConfig; name?: string; pid?: number }[] = []
+  remoteInterruptError: Error | undefined
   remoteTmuxSessionName: string | undefined
   sshHostsById: Record<string, SshHostConfig> = {}
   protected readonly _focusPlatformOverride: OS | undefined
@@ -122,14 +125,24 @@ export class SessionsServiceContractHarness extends _SessionsService {
     return Promise.resolve({ bundlePath, clientTty: params.clientTty })
   }
 
-  protected override _resolveSshHost(params: { hostId: string }): SshHostConfig {
-    const host = this.sshHostsById[params.hostId]
+  protected override _findSshHost(params: { hostId: string }): SshHostConfig | undefined {
+    return this.sshHostsById[params.hostId]
+  }
 
-    if (host === undefined) {
-      throw new Error(`cannot focus the remote session: the ssh host '${params.hostId}' is no longer configured`)
+  protected override _interruptHostSession(params: { host: SshHostConfig; sessionId: string }): Promise<void> {
+    this.remoteInterruptCalls.push(params)
+
+    if (this.remoteInterruptError !== undefined) {
+      return Promise.reject(this.remoteInterruptError)
     }
 
-    return host
+    return Promise.resolve()
+  }
+
+  protected override _interruptLocalSession(params: { sessionId: string }): Promise<void> {
+    this.localInterruptCalls.push(params.sessionId)
+
+    return Promise.resolve()
   }
 
   protected override async _runAgentsQuery(): Promise<string> {

@@ -25,4 +25,22 @@ export const httpUtilContractHarness = {
       vi.unstubAllGlobals()
     }
   },
+  async fetchJsonRequestMethod(params: { method?: 'GET' | 'POST' }): Promise<string> {
+    const { method } = params
+    const requestMethods: string[] = []
+    const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+      requestMethods.push(init?.method ?? 'GET')
+
+      return Promise.resolve(new Response('{"interrupted":true}', { status: 200 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      await httpUtil.fetchJson({ method, url: 'https://example.test/api/session/ses_1/interrupt' })
+
+      return requestMethods[0] ?? ''
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
 }

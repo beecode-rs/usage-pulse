@@ -97,6 +97,29 @@ export class _SessionsSshService {
     return this._execSshCommand(params)
   }
 
+  async interruptSession(params: { host: SshHostConfig; sessionId: string }): Promise<void> {
+    const { host, sessionId } = params
+    const target = this._parseHostUrl({ url: host.url })
+
+    if (target === undefined) {
+      throw new Error(`'${host.url}' is not a valid ssh host url`)
+    }
+
+    const command = this._resolveInterruptCommand({ sessionId })
+
+    try {
+      await this._execSshCommand({
+        command,
+        target,
+        timeoutMs: constant.sessions.ssh.interruptTimeoutMs,
+      })
+    } catch (error) {
+      throw new Error(
+        `stopping the OpenCode session '${sessionId}' on '${host.url}' failed: ${this._resolveSshErrorMessage(error)}`,
+      )
+    }
+  }
+
   parseHostUrl(params: { url: string }): SshTarget | undefined {
     return this._parseHostUrl(params)
   }
@@ -275,6 +298,19 @@ export class _SessionsSshService {
     })
 
     return stdout
+  }
+
+  protected _resolveInterruptCommand(params: { sessionId: string }): string {
+    const { sessionId } = params
+
+    if (!constant.sessions.opencodeQuery.sessionIdRegex.test(sessionId)) {
+      throw new Error(constant.sessions.opencodeQuery.invalidSessionIdMessage)
+    }
+
+    return constant.sessions.ssh.remoteOpenCodeInterruptCommand.replaceAll(
+      constant.sessions.opencodeQuery.sessionIdPlaceholder,
+      sessionId,
+    )
   }
 
   protected _resolveFetchErrorMessage(params: {

@@ -1,0 +1,268 @@
+# Contract for SessionRefreshService, the flow behind the refresh button on a
+# session block (Sessions screen and Dashboard).
+#
+# refreshSession forces a fresh read of the sessions (sessionsClientService
+# .listSessions), hands the fresh snapshot to the caller's onSnapshot callback
+# right away, finds the clicked session in it by its session key (host,
+# provider, session id and pid together, so the same id on another host is a
+# different session), and asks SessionStuckService whether that session is
+# stuck: still working or waiting, OpenCode, and quiet for at least
+# constant.sessionStuck.minInactivityMs (1800000 ms). Only then does it call
+# onStuckSession, which is what opens the stop confirmation. A session that is
+# no longer listed, was active a moment ago, or lives on another host never
+# reaches onStuckSession. A failed read rejects, and nothing is stored.
+#
+# stopSession interrupts the session where it runs (sessionsClientService
+# .interruptSession with the session's hostId, absent for a local session) and
+# then stores one more fresh read through onSnapshot. A rejected interrupt or a
+# rejected read surfaces as the rejection, and a rejected read loses nothing of
+# the interrupt that already happened.
+#
+# Both methods talk to the main process through sessionsClientService, which
+# the harness mocks with a scripted client: listSessions answers the snapshot
+# built from the term (otherSessions followed by refreshedSession), and
+# interruptSession follows interruptError. The terms drive
+# __tests__/_session-refresh-service-contract-harness.ts, which collects the
+# session ids of every stored snapshot, of every stuck callback and of every
+# interrupt call.
+subject: sessionRefreshServiceContractHarness
+module: ./__tests__/_session-refresh-service-contract-harness.js
+subjectType: function
+methods:
+  refreshSession:
+    terms:
+      # Zero: the fresh read no longer lists the session, so the snapshot is
+      # stored empty and nothing is offered to stop.
+      - params:
+          - nowMs: 1797631708767
+            session: &clickedWaiting
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript: &quietTranscript
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+        result:
+          storedSessionIds:
+            - []
+          stuckSessionIds: []
+      # One: the session is still listed, still waiting and two hours quiet,
+      # so the snapshot is stored with it and it is offered to stop.
+      - params:
+          - nowMs: 1797631708767
+            refreshedSession:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+            session: *clickedWaiting
+        result:
+          storedSessionIds:
+            - - ses_d756a814dffeIyptsHzYwcI08H
+          stuckSessionIds:
+            - ses_d756a814dffeIyptsHzYwcI08H
+      # Many: the clicked session is found among the other listed sessions,
+      # and only it is offered.
+      - params:
+          - nowMs: 1797631708767
+            otherSessions:
+              - cwd: /repo/other
+                kind: ''
+                name: other session
+                provider: opencode
+                sessionId: ses_other0000000000000000000
+                startedAt: 1797631700000
+                status: busy
+            refreshedSession:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: busy
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797624508767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+            session: *clickedWaiting
+        result:
+          storedSessionIds:
+            - - ses_other0000000000000000000
+              - ses_d756a814dffeIyptsHzYwcI08H
+          stuckSessionIds:
+            - ses_d756a814dffeIyptsHzYwcI08H
+      # The same session id on another host is a different session: the
+      # clicked remote session is gone and a local one with the same id is
+      # listed, so nothing is offered.
+      - params:
+          - nowMs: 1797631708767
+            refreshedSession:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript: *quietTranscript
+            session:
+              cwd: /repo/usage-pulse
+              hostId: host-1
+              hostLabel: ssh://box
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript: *quietTranscript
+        result:
+          storedSessionIds:
+            - - ses_d756a814dffeIyptsHzYwcI08H
+          stuckSessionIds: []
+      # A session that was active ten minutes ago is stored but not offered.
+      - params:
+          - nowMs: 1797631708767
+            refreshedSession:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript:
+                aiTitle: ''
+                cacheCreationTokens: 0
+                cacheReadTokens: 78387341
+                gitBranch: ''
+                inputTokens: 4454068
+                lastActivityAt: 1797631108767
+                lastPrompt: ''
+                model: qwen4-35b-a3b:typescript-clean-code
+                outputTokens: 213594
+                thinkingTokens: 0
+                userTurnsCount: 0
+                version: ''
+            session: *clickedWaiting
+        result:
+          storedSessionIds:
+            - - ses_d756a814dffeIyptsHzYwcI08H
+          stuckSessionIds: []
+      # Oops: a failed fresh read rejects with its message; nothing is stored
+      # and nothing is offered.
+      - params:
+          - listError: "new Error(\"request to /api/session failed\")"
+            nowMs: 1797631708767
+            session: *clickedWaiting
+        result:
+          errorMessage: request to /api/session failed
+          storedSessionIds: []
+          stuckSessionIds: []
+  stopSession:
+    terms:
+      # A local session is interrupted without a host id, then one fresh read
+      # is stored.
+      - params:
+          - refreshedSession:
+              cwd: /repo/usage-pulse
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: idle
+            session: *clickedWaiting
+        result:
+          interruptCalls:
+            - sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          storedSessionIds:
+            - - ses_d756a814dffeIyptsHzYwcI08H
+      # A remote session is interrupted with its host id.
+      - params:
+          - refreshedSession:
+              cwd: /repo/usage-pulse
+              hostId: host-1
+              hostLabel: ssh://box
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: idle
+            session:
+              cwd: /repo/usage-pulse
+              hostId: host-1
+              hostLabel: ssh://box
+              kind: ''
+              name: 'ralph: task-1-todo-skill'
+              provider: opencode
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+              startedAt: 1797621382840
+              status: waiting
+              transcript: *quietTranscript
+        result:
+          interruptCalls:
+            - hostId: host-1
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          storedSessionIds:
+            - - ses_d756a814dffeIyptsHzYwcI08H
+      # Oops: a rejected interrupt surfaces as its message and no read follows.
+      - params:
+          - interruptError: "new Error(\"stopping the OpenCode session 'ses_d756a814dffeIyptsHzYwcI08H' on 'ssh://box' failed: HTTP 404 Not Found\")"
+            session: *clickedWaiting
+        result:
+          errorMessage: "stopping the OpenCode session 'ses_d756a814dffeIyptsHzYwcI08H' on 'ssh://box' failed: HTTP 404 Not Found"
+          interruptCalls:
+            - sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          storedSessionIds: []
+      # Oops: when the interrupt succeeded but the read after it fails, the
+      # read error surfaces and the interrupt is still on record.
+      - params:
+          - listError: "new Error(\"request to /api/session failed\")"
+            session: *clickedWaiting
+        result:
+          errorMessage: request to /api/session failed
+          interruptCalls:
+            - sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          storedSessionIds: []

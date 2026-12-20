@@ -8,6 +8,9 @@
 // never mounts effects, so it is the initial clock value these tests pin. The
 // window math itself is the service logic pinned by the contract in
 // src/renderer/src/business/service/session-finished-pulse-service.contract.yaml.
+// The same static render pins the per-session refresh button of the box: one
+// button titled after its session, plain and enabled at rest, marked
+// is-refreshing and disabled while the session refresh is in flight.
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -32,14 +35,21 @@ const createSession = (params: Partial<SessionInfo> = {}): SessionInfo => ({
   ...params,
 })
 
-const renderBox = (params: { finishedAtMs?: number; pulseMs?: number; session?: SessionInfo }): string => {
-  const { finishedAtMs, pulseMs = 10000, session = createSession() } = params
+const renderBox = (params: {
+  finishedAtMs?: number
+  isRefreshing?: boolean
+  pulseMs?: number
+  session?: SessionInfo
+}): string => {
+  const { finishedAtMs, isRefreshing = false, pulseMs = 10000, session = createSession() } = params
 
   return renderToStaticMarkup(
     createElement(DashboardSessionBox, {
       finishedAtMs,
+      isRefreshing,
       isSubagentsExpanded: false,
       onFocus: () => undefined,
+      onRefresh: () => undefined,
       onToggleSubagents: () => undefined,
       pulseMs,
       session,
@@ -72,5 +82,29 @@ describe('DashboardSessionBox', () => {
     expect(boundaryMarkup).not.toContain('is-finished')
     expect(closedMarkup).toContain('<article class="dashboard-session-box is-idle"')
     expect(closedMarkup).not.toContain('is-finished')
+  })
+})
+
+describe('DashboardSessionBox refresh button', () => {
+  it('renders one refresh button titled after the session', () => {
+    const markup = renderBox({ session: createSession({ name: 'ralph: task-1-todo-skill' }) })
+    const refreshButtons = markup.match(/class="session-refresh-button[^"]*"/g) ?? []
+
+    expect(refreshButtons).toEqual(['class="session-refresh-button"'])
+    expect(markup).toContain('title="Refresh ralph: task-1-todo-skill"')
+    expect(markup).toContain('aria-label="Refresh ralph: task-1-todo-skill"')
+  })
+
+  it('leaves the refresh button enabled at rest', () => {
+    const markup = renderBox({})
+
+    expect(markup).not.toContain('is-refreshing')
+    expect(markup).not.toContain('disabled')
+  })
+
+  it('spins and disables the refresh button while the session refresh is in flight', () => {
+    const markup = renderBox({ isRefreshing: true })
+
+    expect(markup).toMatch(/<button[^>]*class="session-refresh-button is-refreshing"[^>]*disabled/)
   })
 })

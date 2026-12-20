@@ -31,6 +31,7 @@ export type UsageApiClient = {
   getUpdateStatus: () => Promise<UpdateStatus>
   inspectTriggerRegistrations: () => Promise<ScheduleTriggerRegistrationHealth[]>
   installSessionFocusTool: () => Promise<void>
+  interruptSession: (params: { hostId?: string; sessionId: string }) => Promise<void>
   isSessionFocusSupported: () => Promise<boolean>
   listSessions: () => Promise<SessionSnapshot>
   onMobileDevicesUpdate: (params: { onUpdate: MobileDevicesUpdateListener }) => () => void

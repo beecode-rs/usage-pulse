@@ -3,8 +3,12 @@
 // the real execFile path (a fake ssh binary prepended to PATH inspects its last
 // argv element — the remote command — and answers the claude agents query or
 // the opencode envelope), and the merged host result surfaces each provider's
-// ssh failure while merging whatever succeeded. Fresh service instances per
-// test bypass the per-host result cache.
+// ssh failure while merging whatever succeeded. The same fake ssh answers the
+// remote interrupt command (opencode api session.interrupt), so the interrupt
+// flow is covered end to end: the success path, the host failure that reaches
+// the caller as a wrapped message, and the two guards that reject before ssh
+// runs (a session id with shell characters, an unusable host url). Fresh
+// service instances per test bypass the per-host result cache.
 
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -42,6 +46,13 @@ case "$remoteCommand" in
     printf '%s\\n' '[{"cwd":"/remote","kind":"main","name":"claude-remote","pid":7,"sessionId":"cc-remote","startedAt":1,"status":"idle"}]'
     exit 0
     ;;
+  *"session.interrupt"*)
+    if [ -n "$USAGE_PULSE_SSH_INTERRUPT_FAILURE" ]; then
+      printf '%s\\n' 'fake ssh: interrupt exec failed' >&2
+      exit 1
+    fi
+    exit 0
+    ;;
   *opencode*)
     if [ -n "$USAGE_PULSE_SSH_OPENCODE_FAILURE" ]; then
       printf '%s\\n' 'fake ssh: opencode exec failed' >&2
@@ -69,6 +80,9 @@ const sshHostFixture: SshHostConfig = {
 }
 
 const claudeFailureMessage = "connecting to 'ssh://box' failed: fake ssh: claude agents exec failed"
+const interruptFailureMessage =
+  "stopping the OpenCode session 'ses_op_remote' on 'ssh://box' failed: fake ssh: interrupt exec failed"
+const invalidSessionIdMessage = 'the session id does not look like an OpenCode session id'
 const openCodeFailureMessage = "opencode query on 'ssh://box' failed: fake ssh: opencode exec failed"
 
 const resolveSessionIds = (sessions: SessionInfo[]): string[] => {
@@ -82,6 +96,7 @@ const installSshShims = async () => {
   const originalPath = process.env.PATH
   const originalClaudeFailure = process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   const originalClaudeSubagents = process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
+  const originalInterruptFailure = process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   const originalOpencodeFailure = process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
   await writeFile(join(binDir, 'ssh'), fakeSshScript, 'utf8')
@@ -89,6 +104,7 @@ const installSshShims = async () => {
   process.env.PATH = `${binDir}${delimiter}${originalPath}`
   delete process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   delete process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
+  delete process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   delete process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
   return {
@@ -105,6 +121,12 @@ const installSshShims = async () => {
         process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = originalClaudeSubagents
       }
 
+      if (originalInterruptFailure === undefined) {
+        delete process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
+      } else {
+        process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE = originalInterruptFailure
+      }
+
       if (originalOpencodeFailure === undefined) {
         delete process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
       } else {
@@ -119,6 +141,9 @@ const installSshShims = async () => {
     },
     setClaudeSubagents: () => {
       process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = 'true'
+    },
+    setInterruptFailure: () => {
+      process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE = 'true'
     },
     setOpencodeFailure: () => {
       process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE = 'true'
@@ -148,6 +173,12 @@ const listMergedSessions = async (): Promise<{
 describe('sessions ssh remote command', () => {
   it('requests the first hundred sessions from the remote daemon', () => {
     expect(constant.sessions.ssh.remoteOpenCodeSessionsCommand).toContain('opencode api GET "/api/session?limit=100"')
+  })
+
+  it('interrupts a remote session through the opencode api operation by session id', () => {
+    expect(constant.sessions.ssh.remoteOpenCodeInterruptCommand).toContain(
+      'opencode api session.interrupt --param "sessionID=__USAGE_PULSE_OPENCODE_SESSION_ID__"',
+    )
   })
 
   it('collects remote claude agents and appends the subagents envelope marker', () => {
@@ -255,6 +286,68 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
             updatedAt: Date.parse('2026-12-13T13:05:31.254Z'),
           },
         ])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+  },
+)
+
+describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
+  '_SessionsSshService interruptSession [contract supplement]',
+  () => {
+    it('runs the remote interrupt command for the session on the host', async () => {
+      const shim = await installSshShims()
+
+      try {
+        const service = new _SessionsSshService()
+
+        await expect(
+          service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote' }),
+        ).resolves.toBeUndefined()
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('wraps the ssh failure with the session and the host', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setInterruptFailure()
+        const service = new _SessionsSshService()
+
+        await expect(service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote' })).rejects.toThrow(
+          interruptFailureMessage,
+        )
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('rejects a session id with shell characters before ssh runs', async () => {
+      const shim = await installSshShims()
+
+      try {
+        const service = new _SessionsSshService()
+
+        await expect(
+          service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote"; exit 1; echo "' }),
+        ).rejects.toThrow(invalidSessionIdMessage)
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('rejects a host url that does not parse before ssh runs', async () => {
+      const shim = await installSshShims()
+
+      try {
+        const service = new _SessionsSshService()
+
+        await expect(
+          service.interruptSession({ host: { ...sshHostFixture, url: '@box' }, sessionId: 'ses_op_remote' }),
+        ).rejects.toThrow("'@box' is not a valid ssh host url")
       } finally {
         await shim.restoreEnvironment()
       }

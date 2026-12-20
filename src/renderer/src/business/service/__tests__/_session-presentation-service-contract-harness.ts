@@ -7,7 +7,7 @@
 // calls the real service, and projects the outcome into comparable values:
 // the sorted result keys, whether the returned Set is the same object as the
 // input Set (a new Set is expected), and the sorted input keys after the call
-// (which proves the input Set was not mutated). The other five helpers return
+// (which proves the input Set was not mutated). The other value helpers return
 // plain values, so the harness re-exposes them as direct references to the
 // service's own functions and their contract terms exercise the service
 // itself without any wrapping.
@@ -28,6 +28,7 @@ const resolveSortedKeys = (params: { keys: Set<string> }): string[] => {
 }
 
 export const sessionPresentationServiceContractHarness = {
+  resolveInactivityLabel: sessionPresentationService.resolveInactivityLabel,
   resolveRetainedSubagentKeys: (params: {
     expandedSubagentSessionKeys: string[]
     snapshot: SessionSnapshot

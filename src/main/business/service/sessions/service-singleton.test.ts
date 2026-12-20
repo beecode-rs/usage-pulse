@@ -25,6 +25,10 @@
 // - the pid-less local flow: opencode sessions without a pid resolve their process
 //   by working directory first, then fall back to the tmux cwd match (the harness
 //   stubs the process resolution)
+// - the interrupt flow behind the per-session refresh button: a local session id
+//   goes to the local OpenCode daemon, a remote one to its configured ssh host,
+//   a host that is no longer configured rejects before anything runs, and the
+//   host failure reaches the caller (the harness stubs both interrupt calls)
 
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -933,5 +937,49 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)('SessionsService focus 
     service.linuxFocusToolInstallError = new Error('polkit dismissed the prompt')
 
     await expect(service.installFocusTool()).rejects.toThrow('installing xdotool failed: polkit dismissed the prompt')
+  })
+})
+
+describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)('SessionsService interrupt [contract supplement]', () => {
+  it('interrupts a local session through the local OpenCode daemon', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.LINUX })
+
+    await expect(service.interruptSession({ sessionId: 'ses_local' })).resolves.toBeUndefined()
+    expect(service.localInterruptCalls).toEqual(['ses_local'])
+    expect(service.remoteInterruptCalls).toEqual([])
+  })
+
+  it('interrupts a remote session on its configured ssh host', async () => {
+    const host = { id: 'host-1', isEnabled: true, url: 'remote.example' }
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.LINUX })
+    service.sshHostsById['host-1'] = host
+
+    await expect(service.interruptSession({ hostId: 'host-1', sessionId: 'ses_remote' })).resolves.toBeUndefined()
+    expect(service.remoteInterruptCalls).toEqual([{ host, sessionId: 'ses_remote' }])
+    expect(service.localInterruptCalls).toEqual([])
+  })
+
+  it('rejects interrupting a remote session whose ssh host is no longer configured', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.LINUX })
+
+    await expect(service.interruptSession({ hostId: 'host-gone', sessionId: 'ses_remote' })).rejects.toThrow(
+      "cannot stop the remote session: the ssh host 'host-gone' is no longer configured",
+    )
+    expect(service.remoteInterruptCalls).toEqual([])
+    expect(service.localInterruptCalls).toEqual([])
+  })
+
+  it('passes the host interrupt failure through to the caller', async () => {
+    const host = { id: 'host-1', isEnabled: true, url: 'remote.example' }
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.LINUX })
+    service.sshHostsById['host-1'] = host
+    service.remoteInterruptError = new Error(
+      "stopping the OpenCode session 'ses_remote' on 'remote.example' failed: HTTP 404 Not Found",
+    )
+
+    await expect(service.interruptSession({ hostId: 'host-1', sessionId: 'ses_remote' })).rejects.toThrow(
+      "stopping the OpenCode session 'ses_remote' on 'remote.example' failed: HTTP 404 Not Found",
+    )
+    expect(service.remoteInterruptCalls).toEqual([{ host, sessionId: 'ses_remote' }])
   })
 })

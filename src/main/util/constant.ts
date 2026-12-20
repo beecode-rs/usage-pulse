@@ -17,6 +17,8 @@ const openCodeEnvelopeMarker = '__USAGE_PULSE_OPENCODE_ACTIVE__'
 
 const openCodeSessionsLimit = 100
 
+const openCodeSessionIdPlaceholder = '__USAGE_PULSE_OPENCODE_SESSION_ID__'
+
 const remoteClaudeAgentsCommand = String.raw`bash -lc 'PATH="$HOME/.local/bin:$PATH"; A="$(claude agents --json)" || exit $?; printf "%s\n" "$A"; printf "\n${claudeSubagentsEnvelopeMarker}\n"; shopt -s nullglob; SIDS="$(printf "%s" "$A" | grep -oE "\"sessionId\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" | sed -E "s/.*\"([^\"]+)\"\$/\1/" | sort -u || true)"; for SID in $SIDS; do case "$SID" in *[!A-Za-z0-9_-]*|"") continue ;; esac; T=""; D=""; for F in "$HOME/.claude/projects"/*/"$SID".jsonl; do [ -f "$F" ] && T="$F" && break; done; for P in "$HOME/.claude/projects"/*/"$SID"/subagents; do [ -d "$P" ] && D="$P" && break; done; [ -n "$T" ] || [ -n "$D" ] || continue; EVENTS=""; if [ -n "$T" ]; then IDS="$(grep -E "\"type\"[[:space:]]*:[[:space:]]*\"assistant\"" "$T" 2>/dev/null | grep -E "\"name\"[[:space:]]*:[[:space:]]*\"(Agent|Task|SendMessage)\"" 2>/dev/null | grep -oE "\"id\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" 2>/dev/null | sed -E "s/.*\"([^\"]+)\"\$/\1/" | grep -E "^[A-Za-z0-9_-]+\$" | tail -n 50 | sort -u | paste -sd "|" - 2>/dev/null || true)"; PAT="\"name\"[[:space:]]*:[[:space:]]*\"(Agent|Task|SendMessage)\"|\"async_launched\"|\"agentId\"|<task-notification>"; if [ -n "$IDS" ]; then PAT="$PAT|\"tool_use_id\"[[:space:]]*:[[:space:]]*\"($IDS)\""; fi; EVENTS="$(grep -E "\"type\"[[:space:]]*:[[:space:]]*\"(assistant|user|queue-operation)\"" "$T" 2>/dev/null | grep -E "$PAT" 2>/dev/null || true)"; fi; [ -n "$D" ] || [ -n "$EVENTS" ] || continue; printf "${claudeSubagentsSessionMarker}\t%s\n" "$SID"; if [ -n "$D" ]; then for M in "$D"/agent-*.meta.json; do [ -f "$M" ] || continue; AID="$(basename "$M" .meta.json | sed -E "s/^agent-//")"; J="$(dirname "$M")/agent-$AID.jsonl"; FIRST_TS=""; LAST_TS=""; MODEL=""; if [ -f "$J" ]; then FIRST_TS="$(head -n 5 "$J" 2>/dev/null | grep -oE "\"timestamp\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" 2>/dev/null | head -n 1 | sed -E "s/.*\"([^\"]+)\"\$/\1/" || true)"; TAIL_J="$(tail -n 20 "$J" 2>/dev/null || true)"; LAST_TS="$(printf "%s\n" "$TAIL_J" | grep -oE "\"timestamp\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" 2>/dev/null | tail -n 1 | sed -E "s/.*\"([^\"]+)\"\$/\1/" || true)"; MODEL="$(printf "%s\n" "$TAIL_J" | grep -oE "\"model\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" 2>/dev/null | tail -n 1 | sed -E "s/.*\"([^\"]+)\"\$/\1/" || true)"; fi; printf "${claudeSubagentsMetaMarker}\t%s\t%s\t%s\t%s\n" "$AID" "$FIRST_TS" "$LAST_TS" "$MODEL"; tr "\r\n" "  " < "$M" 2>/dev/null || true; printf "\n"; done; fi; printf "${claudeSubagentsEventsMarker}\n"; if [ -n "$EVENTS" ]; then printf "%s\n" "$EVENTS"; fi; done'`
 
 const ghosttyFrontWindowPoll = { count: 20, delayMs: 100 }
@@ -276,11 +278,15 @@ end tell`,
       activePath: '/api/session/active',
       authUser: 'opencode',
       formPathSuffix: '/form',
+      interruptPathSuffix: '/interrupt',
+      invalidSessionIdMessage: 'the session id does not look like an OpenCode session id',
       maxParentDepth: 10,
       missingSessionLookupLimit: 20,
       permissionPathSuffix: '/permission',
       recentSessionWindowMs: 7_200_000,
       serviceFilePathSegments: ['opencode', 'service.json'],
+      sessionIdPlaceholder: openCodeSessionIdPlaceholder,
+      sessionIdRegex: /^[A-Za-z0-9_-]+$/,
       sessionPathPrefix: '/api/session',
       sessionsLimit: openCodeSessionsLimit,
       sessionsPath: '/api/session',
@@ -311,10 +317,12 @@ end tell`,
       claudeSubagentsSessionMarker,
       connectTimeoutMs: 5_000,
       hostCacheTtlMs: 15_000,
+      interruptTimeoutMs: 15_000,
       maxBufferBytes: 10 * 1024 * 1024,
       openCodeEnvelopeMarker,
       openCodeQueryTimeoutMs: 30_000,
       remoteAgentsCommand: remoteClaudeAgentsCommand,
+      remoteOpenCodeInterruptCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; opencode api session.interrupt --param "sessionID=${openCodeSessionIdPlaceholder}"'`,
       remoteOpenCodeSessionsCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; S="$(opencode service status 2>/dev/null)"; if [ -n "$S" ] && [ "$S" != "stopped" ]; then opencode api GET "/api/session?limit=${String(openCodeSessionsLimit)}"; printf "\n${openCodeEnvelopeMarker}\n"; A="$(opencode api GET /api/session/active 2>/dev/null || printf "{\"data\":{}}")"; printf "%s" "$A"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/form" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/permission" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; for P in $(pgrep -x opencode 2>/dev/null); do C="$(tr "\0" " " < /proc/$P/cmdline 2>/dev/null)"; case "$C" in *" run "*|*" serve "*|*" api "*) : ;; *) readlink /proc/$P/cwd 2>/dev/null ;; esac; done | sort -u; else printf "{\"data\":[]}\n${openCodeEnvelopeMarker}\n{\"data\":{}}\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n"; fi'`,
       remoteProbeCommand: 'true',
       testTimeoutMs: 8_000,

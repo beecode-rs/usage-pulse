@@ -9,8 +9,16 @@ import {
   type SessionSnapshot,
   type SessionSubagentInfo,
 } from '#src/shared/business/model/session-model'
+import { SessionStuckService } from '#src/shared/business/service/session-stuck-service'
 
 export const sessionPresentationService = {
+  resolveInactivityLabel: (params: { nowMs: number; session: SessionInfo }): string => {
+    const { nowMs, session } = params
+    const inactivityMs = new SessionStuckService().resolveInactivityMs({ nowMs, session })
+
+    return dateUtil.formatDuration(inactivityMs ?? 0)
+  },
+
   resolveLastActivityLabel: (params: { lastActivityAt: number; nowMs: number }): string => {
     const { lastActivityAt, nowMs } = params
 

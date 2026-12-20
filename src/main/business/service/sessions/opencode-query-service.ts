@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { config } from '#src/main/util/config'
 import { constant } from '#src/main/util/constant'
 import { httpUtil } from '#src/main/util/http-util'
+import { errorUtil } from '#src/shared/util/error-util'
 
 const openCodeServiceFileSchema = z.object({
   password: z.string(),
@@ -49,6 +50,23 @@ export class SessionsOpenCodeQueryService {
     }
   }
 
+  async interruptSession(params: { sessionId: string }): Promise<void> {
+    const { sessionId } = params
+
+    try {
+      const service = await this._readServiceFile()
+
+      await httpUtil.fetchJson({
+        headers: this._resolveAuthorizationHeaders({ password: service.password }),
+        method: 'POST',
+        timeoutMs: constant.sessions.opencodeQuery.timeoutMs,
+        url: this._resolveInterruptUrl({ serviceUrl: service.url, sessionId }),
+      })
+    } catch (error) {
+      throw new Error(`stopping the local OpenCode session '${sessionId}' failed: ${errorUtil.resolveMessage(error)}`)
+    }
+  }
+
   protected async _fetchSessions(): Promise<{
     active: unknown
     forms: unknown[]
@@ -56,9 +74,7 @@ export class SessionsOpenCodeQueryService {
     sessions: unknown
   }> {
     const service = await this._readServiceFile()
-    const headers = Object.fromEntries([
-      ['Authorization', this._resolveAuthorizationHeader({ password: service.password })],
-    ])
+    const headers = this._resolveAuthorizationHeaders({ password: service.password })
     const [sessions, active] = await Promise.all([
       httpUtil.fetchJson({
         headers,
@@ -347,6 +363,18 @@ export class SessionsOpenCodeQueryService {
     }
 
     return join(this._homeDir, '.local', 'state')
+  }
+
+  protected _resolveInterruptUrl(params: { serviceUrl: string; sessionId: string }): string {
+    const { serviceUrl, sessionId } = params
+
+    return `${serviceUrl}${constant.sessions.opencodeQuery.sessionPathPrefix}/${sessionId}${constant.sessions.opencodeQuery.interruptPathSuffix}`
+  }
+
+  protected _resolveAuthorizationHeaders(params: { password: string }): Record<string, string> {
+    const { password } = params
+
+    return Object.fromEntries([['Authorization', this._resolveAuthorizationHeader({ password })]])
   }
 
   protected _resolveAuthorizationHeader(params: { password: string }): string {

@@ -2,6 +2,7 @@ import { typeUtil } from '@beecode/msh-util'
 import { type ReactElement, useEffect, useState } from 'react'
 
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
+import { SessionRefreshService } from '#src/renderer/src/business/service/session-refresh-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
 import { SessionsAutoRefreshButton } from '#src/renderer/src/ui-component/sessions/auto-refresh-button'
@@ -14,6 +15,7 @@ import { SessionsSettingsButton } from '#src/renderer/src/ui-component/sessions/
 import { SessionsSettingsDialog } from '#src/renderer/src/ui-component/sessions/settings-dialog'
 import { SessionsSshHostsButton } from '#src/renderer/src/ui-component/sessions/ssh-hosts-button'
 import { SessionsSshHostsDialog } from '#src/renderer/src/ui-component/sessions/ssh-hosts-dialog'
+import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
 import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { constant } from '#src/renderer/src/util/constant'
@@ -135,7 +137,11 @@ export const SessionsPage = (props: {
   const [errorMessage, setErrorMessage] = useState('')
   const [isHostsOpen, setIsHostsOpen] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [isStoppingSession, setIsStoppingSession] = useState(false)
+  const [refreshingSessionKeys, setRefreshingSessionKeys] = useState<string[]>([])
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
+  const [stopErrorMessage, setStopErrorMessage] = useState('')
+  const [stuckSession, setStuckSession] = useState<SessionInfo | undefined>(undefined)
   const [nowMs, setNowMs] = useState((): number => {
     return Date.now()
   })
@@ -209,6 +215,53 @@ export const SessionsPage = (props: {
       await sessionsClientService.focusSession({ cwd, hostId, name, pid })
     } catch (error) {
       setErrorMessage(errorUtil.resolveMessage(error))
+    }
+  }
+
+  const refreshSession = async (params: { session: SessionInfo }): Promise<void> => {
+    const { session } = params
+    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
+    setRefreshingSessionKeys((currentKeys) => {
+      return [...currentKeys, sessionKey]
+    })
+
+    try {
+      await new SessionRefreshService().refreshSession({
+        nowMs: Date.now(),
+        onSnapshot: storeSnapshot,
+        onStuckSession: (nextStuckSession) => {
+          setStopErrorMessage('')
+          setStuckSession(nextStuckSession)
+        },
+        session,
+      })
+    } catch (error) {
+      setErrorMessage(errorUtil.resolveMessage(error))
+    } finally {
+      setRefreshingSessionKeys((currentKeys) => {
+        return currentKeys.filter((currentKey) => {
+          return currentKey !== sessionKey
+        })
+      })
+    }
+  }
+
+  const stopStuckSession = async (): Promise<void> => {
+    if (stuckSession === undefined) {
+      return
+    }
+
+    setIsStoppingSession(true)
+
+    try {
+      await new SessionRefreshService().stopSession({ onSnapshot: storeSnapshot, session: stuckSession })
+      setStuckSession(undefined)
+      setStopErrorMessage('')
+    } catch (error) {
+      setStopErrorMessage(errorUtil.resolveMessage(error))
+    } finally {
+      setIsStoppingSession(false)
     }
   }
 
@@ -327,6 +380,7 @@ export const SessionsPage = (props: {
             <SessionsSessionCard
               finishedAtMs={finishedAtBySessionId[session.sessionId]}
               isExpanded={expandedSessionKeys.has(sessionKey)}
+              isRefreshing={refreshingSessionKeys.includes(sessionKey)}
               isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
               key={sessionKey}
               nowMs={nowMs}
@@ -336,6 +390,9 @@ export const SessionsPage = (props: {
                 }
 
                 void focusSession({ cwd: session.cwd, hostId: session.hostId, name: session.name, pid: session.pid })
+              }}
+              onRefresh={() => {
+                void refreshSession({ session })
               }}
               onToggle={() => {
                 handleToggleSession({ key: sessionKey })
@@ -369,6 +426,20 @@ export const SessionsPage = (props: {
             void loadSessionsSettings()
             void loadSessionsSnapshot()
           }}
+        />
+      )}
+      {stuckSession !== undefined && (
+        <SessionsStuckSessionDialog
+          errorMessage={stopErrorMessage}
+          inactivityLabel={sessionPresentationService.resolveInactivityLabel({ nowMs, session: stuckSession })}
+          isStopping={isStoppingSession}
+          onCancel={() => {
+            setStuckSession(undefined)
+          }}
+          onConfirm={() => {
+            void stopStuckSession()
+          }}
+          session={stuckSession}
         />
       )}
       {!isAutoRefreshPaused && snapshot !== undefined && (
