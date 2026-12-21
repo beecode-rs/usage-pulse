@@ -74,6 +74,101 @@ methods:
             appVersion: '0.6.1-test'
             ok: true
           status: 200
+  sessionInterruptResponse:
+    terms:
+      # A valid local interrupt command (no hostId) reaches the sessions service
+      # with the sessionId alone and is answered with the current state once the
+      # interrupt finished.
+      - params:
+          - body:
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+            tokenVia: bearer
+        result:
+          body:
+            sessions: null
+            usage:
+              providers: []
+          interruptCalls:
+            - sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          status: 200
+      # A remote session is interrupted with its hostId, so the service routes
+      # the command to that ssh host.
+      - params:
+          - body:
+              hostId: host-1
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+            tokenVia: bearer
+        result:
+          body:
+            sessions: null
+            usage:
+              providers: []
+          interruptCalls:
+            - hostId: host-1
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          status: 200
+      # A sessionId that is not shaped like an OpenCode session id is a 400
+      # invalid body: nothing that fails the regex ever reaches a shell command.
+      - params:
+          - body:
+              sessionId: 'ses_1; rm -rf /'
+            tokenVia: bearer
+        result:
+          body:
+            error: invalid body
+          interruptCalls: []
+          status: 400
+      # Oops: an interrupt the host rejects answers 500 server error, so the
+      # phone knows the session was not stopped.
+      - params:
+          - body:
+              hostId: host-1
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+            interruptErrorMessage: "stopping the OpenCode session 'ses_d756a814dffeIyptsHzYwcI08H' on 'ssh://box' failed: HTTP 404 Not Found"
+            tokenVia: bearer
+        result:
+          body:
+            error: server error
+          interruptCalls:
+            - hostId: host-1
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+          status: 500
+      # An interrupt without a token is rejected before routing.
+      - params:
+          - body:
+              sessionId: ses_d756a814dffeIyptsHzYwcI08H
+            tokenVia: none
+        result:
+          body:
+            error: unauthorized
+          interruptCalls: []
+          status: 401
+  sessionRefreshResponse:
+    terms:
+      # A session refresh forces a fresh read of the sessions that skips the ssh
+      # host cache (the same read as the desktop's own refresh button) and
+      # answers with the state once that read finished, so the answer carries
+      # the fresh sessions snapshot.
+      - params:
+          - body: {}
+            tokenVia: bearer
+        result:
+          body:
+            sessions: null
+            usage:
+              providers: []
+          refreshParams:
+            - isRemoteCacheSkipped: true
+          status: 200
+      # A refresh without a token is rejected before routing.
+      - params:
+          - body: {}
+            tokenVia: none
+        result:
+          body:
+            error: unauthorized
+          refreshParams: []
+          status: 401
   sessionWaitingMessage:
     terms:
       # Emitting SESSION_WAITING on the app event bus delivers a session-waiting

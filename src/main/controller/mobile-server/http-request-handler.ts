@@ -4,10 +4,19 @@ import { z } from 'zod'
 
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
 import { mobileStateService } from '#src/main/business/service/mobile-state-service'
+import { sessionsPollServiceSingleton } from '#src/main/business/service/sessions/poll-service-singleton'
+import { sessionsServiceSingleton } from '#src/main/business/service/sessions/service-singleton'
 import { usagePollServiceSingleton } from '#src/main/business/service/usage-poll-service-singleton'
+import { constant as mainConstant } from '#src/main/util/constant'
 import { validationUtil } from '#src/main/util/validation-util'
 import { constant } from '#src/shared/util/constant'
 
+const sessionInterruptParamsSchema = z.object({
+  hostId: z.string().min(1).optional(),
+  sessionId: z.string().regex(mainConstant.sessions.opencodeQuery.sessionIdRegex, {
+    message: mainConstant.sessions.opencodeQuery.invalidSessionIdMessage,
+  }),
+})
 const trackerRefreshParamsSchema = z.object({ trackerId: z.string().min(1) })
 const trackerSetPausedParamsSchema = z.object({ isAutoRefreshPaused: z.boolean(), trackerId: z.string().min(1) })
 const trackerTriggerParamsSchema = z.object({ trackerId: z.string().min(1) })
@@ -129,6 +138,28 @@ export class HttpRequestHandler {
     this._writeJson({ body: mobileStateService.getSnapshot(), response, status: 200 })
   }
 
+  protected async _handleSessionInterrupt(params: {
+    request: IncomingMessage
+    response: ServerResponse
+  }): Promise<void> {
+    const { request, response } = params
+    const command = await this._parseBodyBySchema({ request, response, schema: sessionInterruptParamsSchema })
+
+    if (command === undefined) {
+      return
+    }
+
+    await sessionsServiceSingleton().interruptSession({ hostId: command.hostId, sessionId: command.sessionId })
+    this._writeJson({ body: mobileStateService.getSnapshot(), response, status: 200 })
+  }
+
+  protected async _handleSessionRefresh(params: { request: IncomingMessage; response: ServerResponse }): Promise<void> {
+    const { response } = params
+
+    await sessionsPollServiceSingleton().refreshNow({ isRemoteCacheSkipped: true })
+    this._writeJson({ body: mobileStateService.getSnapshot(), response, status: 200 })
+  }
+
   protected async _routeRequest(params: { request: IncomingMessage; response: ServerResponse }): Promise<void> {
     const { request, response } = params
     const url = new URL(request.url ?? '/', 'http://localhost')
@@ -165,6 +196,18 @@ export class HttpRequestHandler {
 
     if (request.method === 'POST' && url.pathname === '/api/tracker/trigger') {
       await this._handleTrackerTrigger({ request, response })
+
+      return
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/session/interrupt') {
+      await this._handleSessionInterrupt({ request, response })
+
+      return
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/session/refresh') {
+      await this._handleSessionRefresh({ request, response })
 
       return
     }

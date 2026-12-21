@@ -12,6 +12,8 @@ import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
 import { _MobileServerService } from '#src/main/business/service/mobile-server-service-singleton'
+import { sessionsPollServiceSingleton } from '#src/main/business/service/sessions/poll-service-singleton'
+import { sessionsServiceSingleton } from '#src/main/business/service/sessions/service-singleton'
 import { usagePollServiceSingleton } from '#src/main/business/service/usage-poll-service-singleton'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
@@ -302,6 +304,85 @@ export const mobileServerServiceContractHarness = {
     return await withStartedService({
       run: async ({ service }) => {
         return await fetchApiResponse({ path: '/api/health', port: service.getPort() ?? 0, tokenVia })
+      },
+    })
+  },
+
+  async sessionInterruptResponse(params: {
+    body: unknown
+    interruptErrorMessage?: string
+    tokenVia: string
+  }): Promise<{ body: unknown; interruptCalls: { hostId?: string; sessionId: string }[]; status: number }> {
+    const { body, interruptErrorMessage, tokenVia } = params
+
+    return await withStartedService({
+      run: async ({ service }) => {
+        const interruptCalls: { hostId?: string; sessionId: string }[] = []
+        const interruptSpy = vi
+          .spyOn(sessionsServiceSingleton(), 'interruptSession')
+          .mockImplementation((callParams: { hostId?: string; sessionId: string }) => {
+            const { hostId, sessionId } = callParams
+
+            if (hostId === undefined) {
+              interruptCalls.push({ sessionId })
+            } else {
+              interruptCalls.push({ hostId, sessionId })
+            }
+
+            if (interruptErrorMessage === undefined) {
+              return Promise.resolve()
+            }
+
+            return Promise.reject(new Error(interruptErrorMessage))
+          })
+
+        try {
+          const response = await fetchApiResponse({
+            body,
+            method: 'POST',
+            path: '/api/session/interrupt',
+            port: service.getPort() ?? 0,
+            tokenVia,
+          })
+
+          return { body: response.body, interruptCalls, status: response.status }
+        } finally {
+          interruptSpy.mockRestore()
+        }
+      },
+    })
+  },
+
+  async sessionRefreshResponse(params: {
+    body: unknown
+    tokenVia: string
+  }): Promise<{ body: unknown; refreshParams: { isRemoteCacheSkipped?: boolean }[]; status: number }> {
+    const { body, tokenVia } = params
+
+    return await withStartedService({
+      run: async ({ service }) => {
+        const refreshParams: { isRemoteCacheSkipped?: boolean }[] = []
+        const refreshSpy = vi
+          .spyOn(sessionsPollServiceSingleton(), 'refreshNow')
+          .mockImplementation((callParams: { isRemoteCacheSkipped?: boolean } | undefined) => {
+            refreshParams.push({ isRemoteCacheSkipped: callParams?.isRemoteCacheSkipped })
+
+            return Promise.resolve({ fetchedAt: 0, sessions: [], unreachableHosts: [] })
+          })
+
+        try {
+          const response = await fetchApiResponse({
+            body,
+            method: 'POST',
+            path: '/api/session/refresh',
+            port: service.getPort() ?? 0,
+            tokenVia,
+          })
+
+          return { body: response.body, refreshParams, status: response.status }
+        } finally {
+          refreshSpy.mockRestore()
+        }
       },
     })
   },
