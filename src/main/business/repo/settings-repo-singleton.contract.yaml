@@ -101,6 +101,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: ''
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -126,6 +127,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: fanfare
           sessionsRefreshIntervalMs: 30000
@@ -146,6 +148,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: 'saved-token'
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -160,6 +163,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9100
           mobileServerToken: 'saved-token'
+          remoteServers: []
           sessionFinishedPulseMs: 25000
           sessionFinishedSoundId: ding
           sessionsRefreshIntervalMs: 5000
@@ -187,6 +191,7 @@ methods:
           isSessionsAutoRefreshPaused: true
           mobileServerPort: 8787
           mobileServerToken: ''
+          remoteServers: []
           sessionFinishedPulseMs: 60000
           sessionFinishedSoundId: fanfare
           sessionsRefreshIntervalMs: 12000
@@ -209,6 +214,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -223,6 +229,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9100
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 25000
           sessionFinishedSoundId: ding
           sessionsRefreshIntervalMs: 5000
@@ -242,6 +249,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: saved-token
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -299,6 +307,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9100
           mobileServerToken: saved-token
+          remoteServers: []
           sessionFinishedPulseMs: 25000
           sessionFinishedSoundId: ding
           sessionsRefreshIntervalMs: 5000
@@ -373,6 +382,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: ding
           sessionsRefreshIntervalMs: 5000
@@ -390,6 +400,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -408,6 +419,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -427,6 +439,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: none
           sessionsRefreshIntervalMs: 5000
@@ -445,6 +458,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 25000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -463,6 +477,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 0
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -481,6 +496,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 0
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -499,6 +515,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 60000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -517,6 +534,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 7601
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -535,6 +553,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -554,6 +573,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 2000
@@ -576,6 +596,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -613,6 +634,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -651,6 +673,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -692,6 +715,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -729,6 +753,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -771,6 +796,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -810,6 +836,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -851,6 +878,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -886,6 +914,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -923,6 +952,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -948,6 +978,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -973,6 +1004,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1027,6 +1059,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1066,6 +1099,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1091,6 +1125,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: ''
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1106,12 +1141,14 @@ methods:
               isMobileServerEnabled: true
               mobileServerPort: 9000
               mobileServerToken: 'pairing-token'
+              remoteServers: []
         result:
           isMobileServerEnabled: true
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9000
           mobileServerToken: 'pairing-token'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1125,12 +1162,14 @@ methods:
       - params:
           - rawSettings:
               mobileServerToken: ''
+              remoteServers: []
         result:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1143,12 +1182,14 @@ methods:
       - params:
           - rawSettings:
               mobileServerToken: 42
+              remoteServers: []
         result:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1167,6 +1208,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 1024
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1185,6 +1227,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 65535
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1203,6 +1246,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9001
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1223,6 +1267,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 8787
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 30000
           sessionFinishedSoundId: success
           sessionsRefreshIntervalMs: 5000
@@ -1244,6 +1289,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -1258,6 +1304,7 @@ methods:
           isSessionsAutoRefreshPaused: false
           mobileServerPort: 9100
           mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
           sessionFinishedPulseMs: 25000
           sessionFinishedSoundId: ding
           sessionsRefreshIntervalMs: 5000
@@ -1286,6 +1333,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: saved-token
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -1319,6 +1367,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -1381,6 +1430,7 @@ methods:
             isSessionsAutoRefreshPaused: false
             mobileServerPort: 9100
             mobileServerToken: '001122334455667700112233445566770011223344556677'
+            remoteServers: []
             sessionFinishedPulseMs: 25000
             sessionFinishedSoundId: ding
             sessionsRefreshIntervalMs: 5000
@@ -1454,6 +1504,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: 'saved-token'
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -1468,6 +1519,7 @@ methods:
             isSessionsAutoRefreshPaused: false
             mobileServerPort: 9100
             mobileServerToken: 'saved-token'
+            remoteServers: []
             sessionFinishedPulseMs: 25000
             sessionFinishedSoundId: ding
             sessionsRefreshIntervalMs: 5000

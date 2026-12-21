@@ -6,7 +6,12 @@ import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-e
 import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-trigger-day-mapper-enum'
 import { SoundNameMapper } from '#src/shared/business/enum/sound-name-mapper-enum'
 import type { ScheduleTriggerConfig } from '#src/shared/business/model/schedule-trigger-model'
-import type { SettingsData, SshHostConfig, TrackerConfig } from '#src/shared/business/model/settings-model'
+import type {
+  RemoteServerConfig,
+  SettingsData,
+  SshHostConfig,
+  TrackerConfig,
+} from '#src/shared/business/model/settings-model'
 import { constant } from '#src/shared/util/constant'
 
 const clampedNumberSchema = (params: { fallback: number; max: number; min: number }): z.ZodType<number> => {
@@ -118,6 +123,14 @@ const sshHostSchema = z.object({
   id: idSchema,
   isEnabled: z.boolean().catch(false),
   url: trimmedNonEmptyStringSchema,
+})
+const remoteServerPortSchema = z.number().int().max(constant.mobileServer.maxPort).min(1)
+const remoteServerSchema = z.object({
+  host: trimmedNonEmptyStringSchema,
+  id: idSchema,
+  name: trimmedNonEmptyStringSchema,
+  port: remoteServerPortSchema,
+  token: trimmedNonEmptyStringSchema,
 })
 const triggerSchema = z.object({
   command: trimmedNonEmptyStringSchema,
@@ -239,6 +252,32 @@ const sshHostsSchema = z
   .catch(() => {
     return []
   })
+const isRemoteServerNameUnique = (params: {
+  remoteServers: RemoteServerConfig[]
+  server: RemoteServerConfig
+}): boolean => {
+  const { remoteServers, server } = params
+
+  return !remoteServers.some((existingServer) => {
+    return existingServer.name.toLowerCase() === server.name.toLowerCase()
+  })
+}
+const remoteServersSchema = z
+  .array(z.unknown())
+  .transform((remoteServers) => {
+    return remoteServers.reduce<RemoteServerConfig[]>((remoteServers, rawRemoteServer) => {
+      const parsedRemoteServer = remoteServerSchema.safeParse(rawRemoteServer)
+
+      if (parsedRemoteServer.success && isRemoteServerNameUnique({ remoteServers, server: parsedRemoteServer.data })) {
+        return [...remoteServers, parsedRemoteServer.data]
+      }
+
+      return remoteServers
+    }, [])
+  })
+  .catch(() => {
+    return []
+  })
 const trackersSchema = z
   .array(z.unknown())
   .transform((trackers) => {
@@ -282,6 +321,7 @@ export const appSettingsSchema: z.ZodType<SettingsData> = z.object({
     min: constant.mobileServer.minPort,
   }),
   mobileServerToken: z.string().catch(''),
+  remoteServers: remoteServersSchema,
   sessionFinishedPulseMs: clampedNumberSchema({
     fallback: constant.sessionFinishedPulse.defaultMs,
     max: constant.sessionFinishedPulse.maxMs,
@@ -325,6 +365,13 @@ const strictSshHostSchema = z.object({
   id: strictIdSchema,
   isEnabled: z.boolean(),
   url: trimmedNonEmptyStringSchema,
+})
+const strictRemoteServerSchema = z.object({
+  host: trimmedNonEmptyStringSchema,
+  id: strictIdSchema,
+  name: trimmedNonEmptyStringSchema,
+  port: remoteServerPortSchema,
+  token: trimmedNonEmptyStringSchema,
 })
 const strictTriggerDaysSchema = z
   .array(triggerDaySchema)
@@ -399,6 +446,16 @@ export const appSettingsStrictSchema = z.object({
     min: constant.mobileServer.minPort,
   }),
   mobileServerToken: z.string(),
+  remoteServers: z.array(strictRemoteServerSchema).refine(
+    (remoteServers) => {
+      const names = remoteServers.map((server) => {
+        return server.name.toLowerCase()
+      })
+
+      return new Set(names).size === names.length
+    },
+    { message: 'remote server names must be unique' },
+  ),
   sessionFinishedPulseMs: boundedIntSchema({
     max: constant.sessionFinishedPulse.maxMs,
     min: constant.sessionFinishedPulse.minMs,

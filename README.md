@@ -57,6 +57,7 @@ The titles link to each feature's section in [resource/docs/features.md](resourc
 - **Menu status dots** — red marks an error on any screen, purple a session waiting for an answer, orange usage pace outpacing the window, stale data, or a provider in z.ai peak hours.
 - **Session sounds** — a configurable sound, with volume, for when a session starts waiting and when one finishes.
 - **Mobile API** — an opt-in server inside the app streams the same live usage and session data to the Usage Pulse companion app on your phone, secured by a pairing token and reached over your VPN.
+- **Remote desktops**: one desktop can show and control the usage trackers of other Usage Pulse desktops, read through their mobile API with the same access key the phone uses.
 - **Update check** — the footer links the latest release when a newer version is out.
 
 For a deeper look at each feature — settings, edge cases, and how things work under the hood — see [resource/docs/features.md](resource/docs/features.md).
@@ -81,6 +82,7 @@ Done:
 - [x] Menu status dots (red = error on any screen, purple = session waiting for an answer, orange = usage pace outpacing the window, stale data, or a provider in z.ai peak hours)
 - [x] Session sounds (a configurable sound, with volume, for when a session starts waiting and when one finishes)
 - [x] Mobile API (local server streaming live usage and session data to the [usage-pulse-mobile](https://github.com/beecode-rs/usage-pulse-mobile) companion app)
+- [x] Remote desktops (monitor and control the usage trackers of other Usage Pulse desktops over the network)
 
 Planned:
 

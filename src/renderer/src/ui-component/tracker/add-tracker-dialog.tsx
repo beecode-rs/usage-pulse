@@ -2,13 +2,16 @@ import { typeUtil } from '@beecode/msh-util'
 import { type ReactElement, useEffect, useState } from 'react'
 
 import { osClientService } from '#src/renderer/src/business/service/os-client-service'
+import { remoteServerValidationService } from '#src/renderer/src/business/service/remote-server-validation-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
+import { ServerIcon } from '#src/renderer/src/ui-component/icon/server-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
 import { TrackerConfigFields } from '#src/renderer/src/ui-component/tracker/config-fields'
+import { TrackerRemoteServerConfigFields } from '#src/renderer/src/ui-component/tracker/remote-server-config-fields'
 import { ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access-token-source-enum'
 import type { OS } from '#src/shared/business/enum/os-enum'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
-import { SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
+import { type RemoteServerConfig, SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
 import { constant } from '#src/shared/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
 
@@ -16,6 +19,7 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
   const { onClose, onSaved } = props
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [newTracker, setNewTracker] = useState<TrackerConfig | undefined>(undefined)
+  const [newRemoteServer, setNewRemoteServer] = useState<RemoteServerConfig | undefined>(undefined)
   const [osPlatform, setOsPlatform] = useState<OS | undefined>(undefined)
   const [isSaving, setIsSaving] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -115,6 +119,56 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
     setNewTracker(createBlankTracker(providerId))
   }
 
+  const handleSelectRemoteServer = (): void => {
+    setErrorMessage('')
+    setNewRemoteServer({
+      host: '',
+      id: crypto.randomUUID(),
+      name: '',
+      port: constant.mobileServer.defaultPort,
+      token: '',
+    })
+  }
+
+  const handleAddRemoteServer = async (): Promise<void> => {
+    if (settings === undefined || newRemoteServer === undefined) {
+      return
+    }
+
+    const validationError = remoteServerValidationService.resolveValidationError({
+      otherServers: settings.remoteServers,
+      server: newRemoteServer,
+    })
+
+    if (validationError !== undefined) {
+      setErrorMessage(validationError)
+
+      return
+    }
+
+    const remoteServer = remoteServerValidationService.normalize({ server: newRemoteServer })
+
+    setIsSaving(true)
+    setErrorMessage('')
+
+    try {
+      await usageClientService.saveSettings({
+        settings: new SettingsModel({
+          settings: { ...settings, remoteServers: [...settings.remoteServers, remoteServer] },
+        }),
+      })
+    } catch (error) {
+      setErrorMessage(errorUtil.resolveMessage(error))
+      setIsSaving(false)
+
+      return
+    }
+
+    setIsSaving(false)
+    onSaved()
+    onClose()
+  }
+
   const handleAdd = async (): Promise<void> => {
     if (settings === undefined || newTracker === undefined) {
       return
@@ -157,6 +211,45 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
     )
   }
 
+  if (newRemoteServer !== undefined) {
+    return (
+      <div className="settings-overlay">
+        <section className="settings-panel">
+          <header className="settings-panel-header">
+            <h2 className="settings-panel-title">Add a remote desktop</h2>
+            <button className="button" onClick={onClose} type="button">
+              Close
+            </button>
+          </header>
+          <TrackerRemoteServerConfigFields config={newRemoteServer} onChange={setNewRemoteServer} />
+          {errorMessage !== '' && <p className="settings-error">{errorMessage}</p>}
+          <div className="settings-dialog-actions">
+            <button
+              className="button"
+              onClick={() => {
+                setErrorMessage('')
+                setNewRemoteServer(undefined)
+              }}
+              type="button"
+            >
+              Back
+            </button>
+            <button
+              className="button button-primary"
+              disabled={isSaving}
+              onClick={() => {
+                void handleAddRemoteServer()
+              }}
+              type="button"
+            >
+              Add remote desktop
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  }
+
   if (newTracker === undefined) {
     return (
       <div className="settings-overlay">
@@ -186,6 +279,13 @@ export const TrackerAddTrackerDialog = (props: { onClose: () => void; onSaved: (
               </button>
             )
           })}
+          <button className="provider-choice" onClick={handleSelectRemoteServer} type="button">
+            <span className="provider-choice-heading">
+              <ServerIcon size={16} />
+              <span className="provider-choice-name">{constant.remoteServer.name}</span>
+            </span>
+            <span className="provider-choice-description">{constant.remoteServer.description}</span>
+          </button>
         </section>
       </div>
     )

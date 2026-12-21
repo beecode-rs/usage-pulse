@@ -133,6 +133,7 @@ export const constant = {
   icon: {
     defaultSizePx: 15,
     peakSizePx: 13,
+    providerDashboardSizePx: 15,
     providerDefaultSizePx: 18,
   },
   localStorage: {

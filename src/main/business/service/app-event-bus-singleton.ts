@@ -47,6 +47,7 @@ export class _EventBus<MESSAGE_MAP extends Record<string, unknown>> {
 
 type AppEventMessage = {
   [AppEventType.MOBILE_DEVICES_CHANGED]: MobileConnectedDevice[]
+  [AppEventType.REMOTE_USAGE_SNAPSHOT]: UsageSnapshot
   [AppEventType.SESSIONS_SNAPSHOT]: SessionSnapshot
   [AppEventType.SESSION_FINISHED]: SessionInfo
   [AppEventType.SESSION_WAITING]: SessionInfo

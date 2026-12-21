@@ -98,6 +98,10 @@ export const constant = {
     },
   },
   providerCatalog,
+  remoteServer: {
+    description: 'Usage trackers of another Usage Pulse desktop, read through its mobile API',
+    name: 'Remote desktop',
+  },
   scheduleTrigger: {
     days: Object.values(ScheduleTriggerDayMapper),
     run: {

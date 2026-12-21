@@ -1,5 +1,6 @@
 import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
+import { usageDashboardService } from '#src/main/business/service/usage-dashboard-service'
 import { appWindowStoreSingleton } from '#src/main/lib/app-window-store-singleton'
 import { IpcChannelMapper } from '#src/shared/business/enum/ipc-channel-mapper-enum'
 
@@ -43,10 +44,22 @@ export const rxjsBusIpcForwarder = {
         type: AppEventType.UPDATE_STATUS,
       }),
       appEventBusSingleton().subscribe({
-        listener: (snapshot) => {
-          appWindowStoreSingleton().sendToRenderer({ channel: IpcChannelMapper.USAGE_UPDATE, payload: snapshot })
+        listener: () => {
+          appWindowStoreSingleton().sendToRenderer({
+            channel: IpcChannelMapper.USAGE_UPDATE,
+            payload: usageDashboardService.getSnapshot(),
+          })
         },
         type: AppEventType.USAGE_SNAPSHOT,
+      }),
+      appEventBusSingleton().subscribe({
+        listener: () => {
+          appWindowStoreSingleton().sendToRenderer({
+            channel: IpcChannelMapper.USAGE_UPDATE,
+            payload: usageDashboardService.getSnapshot(),
+          })
+        },
+        type: AppEventType.REMOTE_USAGE_SNAPSHOT,
       }),
     ]
   },

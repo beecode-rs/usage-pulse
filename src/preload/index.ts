@@ -181,6 +181,9 @@ const usageApi: UsageApiClient = {
   setTriggerEnabled: (params: { isEnabled: boolean; triggerId: string }): Promise<SettingsModel> => {
     return ipcRenderer.invoke(IpcChannelMapper.TRIGGER_SET_ENABLED, params)
   },
+  testRemoteServer: (params: { host: string; port: number; token: string }): Promise<string> => {
+    return ipcRenderer.invoke(IpcChannelMapper.REMOTE_SERVER_TEST, params)
+  },
   testSshHost: (params: { url: string }): Promise<void> => {
     return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_TEST_SSH_HOST, params)
   },

@@ -793,3 +793,26 @@ body {
   width: max-content;
   z-index: 2;
 }
+
+.usage-remote-badge {
+  align-items: center;
+  align-self: center;
+  color: var(--ink-muted);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.provider-card-heading > svg {
+  align-self: center;
+  color: var(--ink-muted);
+}
+
+.remote-server-test-message {
+  color: var(--meter-good);
+  font-size: 12px;
+  margin: 0;
+}
+
+.remote-server-test-message.is-error {
+  color: var(--meter-critical);
+}

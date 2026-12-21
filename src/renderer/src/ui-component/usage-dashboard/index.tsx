@@ -2,11 +2,14 @@ import { type ReactElement, useEffect, useState } from 'react'
 
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
 import { TrackerAddTrackerDialog } from '#src/renderer/src/ui-component/tracker/add-tracker-dialog'
+import { TrackerRemoteServerSettingsDialog } from '#src/renderer/src/ui-component/tracker/remote-server-settings-dialog'
 import { TrackerSettingsDialog } from '#src/renderer/src/ui-component/tracker/settings-dialog'
 import { UsageDashboardAddButton } from '#src/renderer/src/ui-component/usage-dashboard/add-button'
 import { UsageDashboardProviderUsageCard } from '#src/renderer/src/ui-component/usage-dashboard/provider-usage-card'
+import { UsageDashboardRemoteServerCard } from '#src/renderer/src/ui-component/usage-dashboard/remote-server-card'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { constant } from '#src/renderer/src/util/constant'
+import { RemoteServerConnectionStatus } from '#src/shared/business/enum/remote-server-connection-status-enum'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
@@ -20,6 +23,7 @@ export const UsageDashboard = (): ReactElement => {
     return Date.now()
   })
   const [openTrackerId, setOpenTrackerId] = useState<string | undefined>(undefined)
+  const [openRemoteServerId, setOpenRemoteServerId] = useState<string | undefined>(undefined)
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
   const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
     Record<string, TrackerTriggerResult | undefined>
@@ -118,8 +122,11 @@ export const UsageDashboard = (): ReactElement => {
   }, [])
 
   const hasSnapshot = snapshot !== undefined
-  const isEmpty = settings?.trackers.length === 0
+  const isEmpty = settings?.trackers.length === 0 && settings.remoteServers.length === 0
   const providerSnapshots = snapshot?.providers ?? []
+  const pendingRemoteServers = (snapshot?.remoteServers ?? []).filter((remoteServer) => {
+    return remoteServer.status !== RemoteServerConnectionStatus.CONNECTED || remoteServer.providersCount === 0
+  })
 
   return (
     <div className="dashboard">
@@ -142,24 +149,29 @@ export const UsageDashboard = (): ReactElement => {
           const trackerConfig = settings?.trackers.find((tracker) => {
             return tracker.id === providerSnapshot.trackerId
           })
+          const isAutoRefreshPaused =
+            trackerConfig?.isAutoRefreshPaused ?? providerSnapshot.isAutoRefreshPaused ?? false
 
           return (
             <UsageDashboardProviderUsageCard
               key={providerSnapshot.trackerId}
-              isAutoRefreshPaused={trackerConfig?.isAutoRefreshPaused ?? false}
+              isAutoRefreshPaused={isAutoRefreshPaused}
               isTriggering={providerSnapshot.isTriggering ?? false}
               nowMs={nowMs}
               onOpenSettings={() => {
+                if (providerSnapshot.remoteServerId !== undefined) {
+                  setOpenRemoteServerId(providerSnapshot.remoteServerId)
+
+                  return
+                }
+
                 setOpenTrackerId(providerSnapshot.trackerId)
               }}
               onRefresh={() => {
                 void refreshTracker({ trackerId: providerSnapshot.trackerId })
               }}
               onToggleAutoRefresh={() => {
-                void toggleTrackerAutoRefresh({
-                  isAutoRefreshPaused: trackerConfig?.isAutoRefreshPaused ?? false,
-                  trackerId: providerSnapshot.trackerId,
-                })
+                void toggleTrackerAutoRefresh({ isAutoRefreshPaused, trackerId: providerSnapshot.trackerId })
               }}
               onTrigger={() => {
                 void triggerTracker({ trackerId: providerSnapshot.trackerId })
@@ -176,6 +188,17 @@ export const UsageDashboard = (): ReactElement => {
               isRefreshing={
                 refreshingTrackerIds.includes(providerSnapshot.trackerId) || (providerSnapshot.isRefreshing ?? false)
               }
+            />
+          )
+        })}
+        {pendingRemoteServers.map((remoteServer) => {
+          return (
+            <UsageDashboardRemoteServerCard
+              key={remoteServer.id}
+              onOpenSettings={() => {
+                setOpenRemoteServerId(remoteServer.id)
+              }}
+              remoteServer={remoteServer}
             />
           )
         })}
@@ -214,6 +237,17 @@ export const UsageDashboard = (): ReactElement => {
             void loadSettings()
           }}
           trackerId={openTrackerId}
+        />
+      )}
+      {openRemoteServerId !== undefined && (
+        <TrackerRemoteServerSettingsDialog
+          onClose={() => {
+            setOpenRemoteServerId(undefined)
+          }}
+          onSaved={() => {
+            void loadSettings()
+          }}
+          remoteServerId={openRemoteServerId}
         />
       )}
     </div>

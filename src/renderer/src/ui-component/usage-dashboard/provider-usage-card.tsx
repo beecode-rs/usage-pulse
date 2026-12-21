@@ -3,12 +3,14 @@ import type { ReactElement } from 'react'
 import { refreshProgressService } from '#src/renderer/src/business/service/refresh-progress-service'
 import { TriggerPlannerService } from '#src/renderer/src/business/service/trigger-planner-service'
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
+import { usageRemoteTrackerService } from '#src/renderer/src/business/service/usage-remote-tracker-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
 import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
 import { UsageDashboardRefreshProgressBar } from '#src/renderer/src/ui-component/usage-dashboard/refresh-progress-bar'
+import { UsageDashboardRemoteBadge } from '#src/renderer/src/ui-component/usage-dashboard/remote-badge'
 import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { UsageDashboardUsageWindowBox } from '#src/renderer/src/ui-component/usage-dashboard/usage-window-box'
@@ -55,8 +57,12 @@ export const UsageDashboardProviderUsageCard = (props: {
   const secondaryWindows = usageWindows.slice(1)
   const trackerTriggerService = new TrackerTriggerService()
   const isTriggerOk = trackerTriggerService.isOk({ triggerResult })
-  const triggerErrorMessage =
-    triggerResult === undefined || isTriggerOk ? '' : trackerTriggerService.resolveErrorMessage({ triggerResult })
+  const isRemote = providerSnapshot.remoteServerId !== undefined
+  const triggerErrorMessage = usageRemoteTrackerService.resolveTriggerErrorMessage({
+    isTriggerOk,
+    providerSnapshot,
+    triggerResult,
+  })
   const zaiPeakService = new ZaiPeakService()
   const peakInfo = zaiPeakService.resolvePeakInfo({ nowMs, providerId: providerSnapshot.providerId })
   const peakRemainingPercent = zaiPeakService.resolvePeakRemainingPercent({
@@ -285,6 +291,7 @@ export const UsageDashboardProviderUsageCard = (props: {
   }
 
   const pauseButtonLabel = resolvePauseButtonLabel()
+  const settingsButtonLabel = isRemote ? 'Remote desktop settings' : 'Tracker settings'
   const footerItems = [renderLastFetchedItem(), renderIntervalItem()].filter((item): item is ReactElement => {
     return item !== undefined
   })
@@ -304,6 +311,7 @@ export const UsageDashboardProviderUsageCard = (props: {
           <div className="provider-card-heading">
             <ProviderIcon providerId={providerSnapshot.providerId} />
             <h2 className="provider-card-title">{providerSnapshot.trackerName}</h2>
+            {isRemote && <UsageDashboardRemoteBadge remoteServerName={providerSnapshot.remoteServerName ?? ''} />}
           </div>
           <div className="provider-card-actions">
             <span className={resolveStatusClassName()}>{resolveStatusText()}</span>
@@ -324,10 +332,10 @@ export const UsageDashboardProviderUsageCard = (props: {
             />
             <UsageDashboardRefreshButton isRefreshing={isRefreshing} label="Refresh tracker" onClick={onRefresh} />
             <button
-              aria-label="Tracker settings"
+              aria-label={settingsButtonLabel}
               className="provider-card-gear"
               onClick={onOpenSettings}
-              title="Tracker settings"
+              title={settingsButtonLabel}
               type="button"
             >
               <svg
@@ -395,7 +403,11 @@ export const UsageDashboardProviderUsageCard = (props: {
           <p className="provider-card-message">{resolvePendingMessage()}</p>
         )}
         {providerSnapshot.status === UsageActivityStatus.UNCONFIGURED && (
-          <p className="provider-card-message">Add an access token in this tracker&apos;s settings to track usage.</p>
+          <p className="provider-card-message">
+            {isRemote
+              ? 'Add an access token for this tracker on the remote desktop to track usage.'
+              : 'Add an access token in this tracker\u2019s settings to track usage.'}
+          </p>
         )}
         {providerSnapshot.status === UsageActivityStatus.ERROR && (
           <p className="provider-card-message provider-card-message-error">{providerSnapshot.errorMessage}</p>

@@ -48,6 +48,7 @@ export type UsageApiClient = {
   setSchedulingEnabled: (params: { isEnabled: boolean }) => Promise<SettingsModel>
   setTriggerEnabled: (params: { isEnabled: boolean; triggerId: string }) => Promise<SettingsModel>
   setTrackerPaused: (params: { isAutoRefreshPaused: boolean; trackerId: string }) => Promise<SettingsModel>
+  testRemoteServer: (params: { host: string; port: number; token: string }) => Promise<string>
   testSshHost: (params: { url: string }) => Promise<void>
   triggerTracker: (params: { trackerId: string }) => Promise<TrackerTriggerResult | undefined>
 }

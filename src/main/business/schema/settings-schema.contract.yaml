@@ -46,6 +46,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -55,6 +56,105 @@ methods:
               waitingSoundId: chime
         result:
           success: false
+      # --- remote servers ---
+      # Remote desktop names are appended to every tracker read from that
+      # desktop, so two remotes may not share a name (compared case-insensitive).
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers:
+                - host: 192.168.1.20
+                  id: remote-1
+                  name: work-mac
+                  port: 8787
+                  token: secret-1
+                - host: 192.168.1.21
+                  id: remote-2
+                  name: Work-Mac
+                  port: 8787
+                  token: secret-2
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A remote server without an access key is rejected.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers:
+                - host: 192.168.1.20
+                  id: remote-1
+                  name: work-mac
+                  port: 8787
+                  token: '  '
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A valid remote server is accepted with host, name and token trimmed.
+      - params:
+          - rawSettings:
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers:
+                - host: ' 192.168.1.20 '
+                  id: remote-1
+                  name: ' work-mac '
+                  port: 9000
+                  token: ' secret-1 '
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          data:
+            isMobileServerEnabled: false
+            isSchedulingEnabled: false
+            isSessionsAutoRefreshPaused: false
+            mobileServerPort: 8787
+            mobileServerToken: ''
+            remoteServers:
+              - host: 192.168.1.20
+                id: remote-1
+                name: work-mac
+                port: 9000
+                token: secret-1
+            sessionFinishedPulseMs: 30000
+            sessionFinishedSoundId: success
+            sessionsRefreshIntervalMs: 5000
+            soundVolumePercent: 40
+            sshHosts: []
+            trackers: []
+            triggers: []
+            waitingSoundId: chime
+          success: true
       # --- rejections: one bad array entry rejects the whole payload ---
       # A single garbage tracker entry (unknown providerId) fails the array
       # even though the sibling tracker is fully valid: no partial acceptance,
@@ -66,6 +166,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 9100
               mobileServerToken: saved-token
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 5000
@@ -96,6 +197,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -123,6 +225,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -152,6 +255,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -181,6 +285,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -210,6 +315,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -237,6 +343,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 80
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -256,6 +363,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -285,6 +393,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -315,6 +424,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -346,6 +456,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -373,6 +484,7 @@ methods:
               isSessionsAutoRefreshPaused: false
               mobileServerPort: 8787
               mobileServerToken: ''
+              remoteServers: []
               sessionFinishedPulseMs: 30000
               sessionFinishedSoundId: success
               sessionsRefreshIntervalMs: 5000
@@ -399,6 +511,7 @@ methods:
             isSessionsAutoRefreshPaused: false
             mobileServerPort: 8787
             mobileServerToken: ''
+            remoteServers: []
             sessionFinishedPulseMs: 30000
             sessionFinishedSoundId: success
             sessionsRefreshIntervalMs: 5000
@@ -434,6 +547,7 @@ methods:
               junkKey: junk-value
               mobileServerPort: 9000
               mobileServerToken: pairing-token
+              remoteServers: []
               sessionFinishedPulseMs: 25000
               sessionFinishedSoundId: ding
               sessionsRefreshIntervalMs: 12000
@@ -486,6 +600,7 @@ methods:
             isSessionsAutoRefreshPaused: true
             mobileServerPort: 9000
             mobileServerToken: pairing-token
+            remoteServers: []
             sessionFinishedPulseMs: 25000
             sessionFinishedSoundId: ding
             sessionsRefreshIntervalMs: 12000

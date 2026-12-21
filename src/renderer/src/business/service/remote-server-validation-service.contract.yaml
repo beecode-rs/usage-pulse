@@ -1,0 +1,119 @@
+# Contract for remoteServerValidationService.
+# resolveValidationError returns the first problem of a remote desktop config, in the order
+# the form shows its fields (name, host, port, access key), or undefined when the config is
+# valid. A name must be unique among the other remote desktops, compared trimmed and
+# case-insensitive; the server's own entry (same id) never collides with itself.
+# normalize trims the text fields before the config is saved.
+subject: remoteServerValidationService
+module: ./remote-server-validation-service.js
+subjectType: function
+methods:
+  normalize:
+    terms:
+      - params:
+          - server:
+              host: '  192.168.1.20  '
+              id: remote-1
+              name: '  work-mac '
+              port: 8787
+              token: ' secret '
+        result:
+          host: 192.168.1.20
+          id: remote-1
+          name: work-mac
+          port: 8787
+          token: secret
+  resolveValidationError:
+    terms:
+      # A complete config with a unique name is valid.
+      - params:
+          - otherServers:
+              - host: 10.0.0.2
+                id: remote-2
+                name: home-linux
+                port: 8787
+                token: other
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: work-mac
+              port: 8787
+              token: secret
+        result: !undefined
+      # Saving an existing server under its own name is not a collision.
+      - params:
+          - otherServers:
+              - host: 192.168.1.20
+                id: remote-1
+                name: work-mac
+                port: 8787
+                token: secret
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: work-mac
+              port: 8787
+              token: secret
+        result: !undefined
+      # A blank name is rejected first.
+      - params:
+          - otherServers: []
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: '   '
+              port: 8787
+              token: secret
+        result: Enter a unique name for this remote desktop.
+      # Names collide case-insensitively and after trimming.
+      - params:
+          - otherServers:
+              - host: 10.0.0.2
+                id: remote-2
+                name: Work-Mac
+                port: 8787
+                token: other
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: ' work-mac '
+              port: 8787
+              token: secret
+        result: A remote desktop named "work-mac" already exists.
+      - params:
+          - otherServers: []
+            server:
+              host: ''
+              id: remote-1
+              name: work-mac
+              port: 8787
+              token: secret
+        result: Enter the host or IP address of the remote desktop.
+      # A cleared number input arrives as 0.
+      - params:
+          - otherServers: []
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: work-mac
+              port: 0
+              token: secret
+        result: Enter a port between 1 and 65535.
+      - params:
+          - otherServers: []
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: work-mac
+              port: 70000
+              token: secret
+        result: Enter a port between 1 and 65535.
+      - params:
+          - otherServers: []
+            server:
+              host: 192.168.1.20
+              id: remote-1
+              name: work-mac
+              port: 8787
+              token: '  '
+        result: Enter the access key shown on the Mobile page of the remote desktop.

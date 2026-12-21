@@ -70,6 +70,14 @@ The phone can also send a few tracker commands back: each usage card's menu offe
 
 Each session row on the phone carries the same per-session refresh button as the desktop (see [Active sessions](#active-sessions)). `POST /api/session/refresh` (an empty body) forces the fresh read that skips the SSH host cache and answers with the state once that read is done, so the phone can run the stuck check on the result; `POST /api/session/interrupt` (`{ hostId?, sessionId }`, without `hostId` for a session on this computer) stops an OpenCode session where it runs and answers with the state. The phone waits longer for these two than its usual five seconds, because a cache-skipping SSH read or a remote interrupt can take that long.
 
+## Remote desktops
+
+One desktop can monitor the usage trackers of other Usage Pulse desktops, so only one machine has to watch everything. In **Usage > Add tracker** pick **Remote desktop** and give it a unique name, the host or IP, the port, and the access key (the pairing token from the remote desktop's Mobile page). The remote desktop must have its mobile server enabled; **Test connection** checks the address and the key before you save.
+
+The monitoring desktop reads the remote exactly like the phone does: a WebSocket on `/ws` for live usage snapshots, with reconnect backoff and a heartbeat watchdog, and the same HTTP routes for commands. Every tracker of the remote shows up as its own card, its name followed by the remote's name in parentheses (`Claude (work-mac)`) and a stacked-servers icon next to it. Refresh, pause or resume auto-refresh, and the trigger button work on remote cards and run on the remote desktop. The gear of a remote card opens the remote desktop settings (name, address, key, remove); the trackers themselves are configured on the remote desktop. A remote that is unreachable, still connecting, or has no trackers gets a status card with the reason, and its last received tracker values stay on screen until it reconnects.
+
+Remote reading is one level deep. The mobile API only ever serves the trackers this desktop polls itself, so remote trackers are never passed on to the phone or to another desktop that reads this one as a remote, and the mobile API's tracker commands cannot reach them. Only client providers (Claude, z.ai) are read from a remote.
+
 ## Update check
 
 The footer links the latest release when a newer version is out.

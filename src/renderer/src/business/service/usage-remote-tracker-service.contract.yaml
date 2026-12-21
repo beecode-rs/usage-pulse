@@ -1,0 +1,59 @@
+# Contract for usageRemoteTrackerService.
+# resolveTriggerErrorMessage picks the error line a usage card shows under its header.
+# A local tracker reports trigger failures only through the IPC trigger result. A remote
+# tracker (remoteServerId set) has no IPC result, so the card falls back to the
+# triggerErrorMessage the remote snapshot carries: a failed remote trigger, or a failed
+# refresh / pause request sent to the remote desktop.
+subject: usageRemoteTrackerService
+module: ./usage-remote-tracker-service.js
+subjectType: function
+methods:
+  resolveTriggerErrorMessage:
+    terms:
+      # A successful trigger shows no error.
+      - params:
+          - isTriggerOk: true
+            providerSnapshot:
+              providerId: claude
+              status: OK
+              trackerId: tracker-1
+              trackerName: Claude
+            triggerResult:
+              durationMs: 1200
+              exitCode: 0
+              isTimedOut: false
+              output: Claude
+        result: ''
+      # A local tracker ignores a snapshot trigger error when no trigger result is known.
+      - params:
+          - isTriggerOk: false
+            providerSnapshot:
+              providerId: claude
+              status: OK
+              trackerId: tracker-1
+              trackerName: Claude
+              triggerErrorMessage: old failure
+        result: ''
+      # A remote tracker shows the error carried on its snapshot.
+      - params:
+          - isTriggerOk: false
+            providerSnapshot:
+              providerId: zai
+              remoteServerId: remote-1
+              remoteServerName: work-mac
+              status: OK
+              trackerId: 'remote:remote-1:tracker-9'
+              trackerName: GLM (work-mac)
+              triggerErrorMessage: the remote desktop rejected the access key
+        result: the remote desktop rejected the access key
+      # A remote tracker without an error shows nothing.
+      - params:
+          - isTriggerOk: false
+            providerSnapshot:
+              providerId: zai
+              remoteServerId: remote-1
+              remoteServerName: work-mac
+              status: OK
+              trackerId: 'remote:remote-1:tracker-9'
+              trackerName: GLM (work-mac)
+        result: ''

@@ -30,6 +30,14 @@ export type ZaiTrackerConfig = TrackerConfigBase & {
 
 export type TrackerConfig = ClaudeTrackerConfig | ZaiTrackerConfig
 
+export type RemoteServerConfig = {
+  host: string
+  id: string
+  name: string
+  port: number
+  token: string
+}
+
 export type SshHostConfig = {
   id: string
   isEnabled: boolean
@@ -48,6 +56,7 @@ export class SettingsModel {
   isSessionsAutoRefreshPaused = constant.sessionsAutoRefresh.defaultIsPaused
   mobileServerPort = constant.mobileServer.defaultPort
   mobileServerToken = ''
+  remoteServers: RemoteServerConfig[] = []
   sessionFinishedPulseMs = constant.sessionFinishedPulse.defaultMs
   sessionFinishedSoundId = constant.sessionFinishedSound.defaultId
   sessionsRefreshIntervalMs = constant.sessionsRefreshInterval.defaultMs

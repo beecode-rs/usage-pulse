@@ -3,11 +3,14 @@ import { type ReactElement, useEffect, useState } from 'react'
 
 import { MenuStatusService } from '#src/renderer/src/business/service/menu-status-service'
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
+import { usageRemoteTrackerService } from '#src/renderer/src/business/service/usage-remote-tracker-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
 import { DashboardRefreshProgressBar } from '#src/renderer/src/ui-component/dashboard/refresh-progress-bar'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
+import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
 import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
+import { UsageDashboardRemoteBadge } from '#src/renderer/src/ui-component/usage-dashboard/remote-badge'
 import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { constant } from '#src/renderer/src/util/constant'
@@ -84,8 +87,11 @@ export const DashboardUsageBox = (props: {
   const fiveHourWindow = (providerSnapshot.usage ?? [])[0]
   const trackerTriggerService = new TrackerTriggerService()
   const isTriggerOk = trackerTriggerService.isOk({ triggerResult })
-  const triggerErrorMessage =
-    triggerResult === undefined || isTriggerOk ? '' : trackerTriggerService.resolveErrorMessage({ triggerResult })
+  const triggerErrorMessage = usageRemoteTrackerService.resolveTriggerErrorMessage({
+    isTriggerOk,
+    providerSnapshot,
+    triggerResult,
+  })
   const zaiPeakService = new ZaiPeakService()
   const peakInfo = zaiPeakService.resolvePeakInfo({ nowMs: now, providerId: providerSnapshot.providerId })
   const peakRemainingPercent = zaiPeakService.resolvePeakRemainingPercent({
@@ -272,7 +278,11 @@ export const DashboardUsageBox = (props: {
     <section className={resolveBoxClassName()}>
       <header className="dashboard-usage-box-header">
         <div className="dashboard-usage-box-heading">
+          <ProviderIcon providerId={providerSnapshot.providerId} size={constant.icon.providerDashboardSizePx} />
           <h2 className="dashboard-usage-box-title">{providerSnapshot.trackerName}</h2>
+          {providerSnapshot.remoteServerId !== undefined && (
+            <UsageDashboardRemoteBadge remoteServerName={providerSnapshot.remoteServerName ?? ''} />
+          )}
           {renderStalePill()}
           {renderPeakPill()}
         </div>

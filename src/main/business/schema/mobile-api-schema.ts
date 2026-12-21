@@ -15,7 +15,8 @@ const usageWindowSchema = z.object({
   usedPercent: z.number(),
   windowMs: z.number().optional(),
 })
-const providerSnapshotSchema = z.object({
+
+export const providerSnapshotSchema = z.object({
   errorMessage: z.string().optional(),
   fetchedAt: z.number().optional(),
   isAutoRefreshPaused: z.boolean().optional(),

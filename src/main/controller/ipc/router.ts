@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 
 import { ipcMobile } from '#src/main/controller/ipc/mobile'
 import { ipcOs } from '#src/main/controller/ipc/os'
+import { ipcRemoteServer } from '#src/main/controller/ipc/remote-server'
 import { ipcScheduling } from '#src/main/controller/ipc/scheduling'
 import { ipcSessions } from '#src/main/controller/ipc/sessions'
 import { ipcSettings } from '#src/main/controller/ipc/settings'
@@ -17,6 +18,9 @@ export const ipcRouter = {
 
     // os
     ipcMain.handle(IpcChannelMapper.OS_GET_PLATFORM, ipcOs.getPlatform)
+
+    // remote server
+    ipcMain.handle(IpcChannelMapper.REMOTE_SERVER_TEST, ipcRemoteServer.test)
 
     // scheduling
     ipcMain.handle(IpcChannelMapper.SCHEDULING_GET_INFO, ipcScheduling.getInfo)
@@ -62,6 +66,9 @@ export const ipcRouter = {
 
     // os
     ipcMain.removeHandler(IpcChannelMapper.OS_GET_PLATFORM)
+
+    // remote server
+    ipcMain.removeHandler(IpcChannelMapper.REMOTE_SERVER_TEST)
 
     // scheduling
     ipcMain.removeHandler(IpcChannelMapper.SCHEDULING_GET_INFO)

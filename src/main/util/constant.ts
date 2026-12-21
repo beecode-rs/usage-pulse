@@ -160,6 +160,17 @@ export const constant = {
   linuxProcDir: '/proc',
   lsofPidLineRegex: /^p(\d+)$/,
   processLineRegex: /^\s*(\d+)\s+(.+)$/,
+  remoteServer: {
+    actionTimeoutMs: 90_000,
+    maxReconnectDelayMs: 30_000,
+    reconnectBaseDelayMs: 1_000,
+    requestTimeoutMs: 10_000,
+    trackerIdPrefix: 'remote:',
+    trackerIdSeparator: ':',
+    trailingSlashRegex: /\/+$/,
+    urlSchemeRegex: /^[a-z]+:\/\//i,
+    watchdogTimeoutMs: 75_000,
+  },
   scheduleTrigger: {
     gracePeriodMs: 5_000,
     idRegex: /^[A-Za-z0-9_-]+$/,
