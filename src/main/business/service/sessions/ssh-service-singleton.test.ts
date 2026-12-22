@@ -15,17 +15,35 @@
 // path, the stable hashed ControlPath per target, the -O exit invocation once
 // per recorded path (failures swallowed, the map cleared after), the socket
 // path limit guard (an over-long path omits the Control options and records
-// nothing, a 103-byte path stays within the macOS limit), the 0700 directory
-// mode, the fallbacks that omit the Control options when the socket directory
-// cannot be created or is a regular file, and the windows platform path with
-// no Control options at all. Every service instance pins the control-socket
-// directory to a temp dir, so the ControlMaster args resolve without the real
-// app data directory. Fresh service instances per test bypass the per-host
-// result cache.
+// nothing, a 103-byte path stays within the macOS limit), the reserved
+// character guard (a double quote, a percent sign or a dollar brace in the
+// path omits the Control options), the 0700 directory mode, the fallbacks
+// that omit the Control options when the socket directory cannot be created or
+// is a regular file, and the windows platform path with no Control options at
+// all. Every service instance pins the control-socket directory to a temp
+// dir, so the ControlMaster args resolve without the real app data directory.
+// Fresh service instances per test bypass the per-host result cache.
+//
+// The fake ssh takes any argument, so it cannot see a ControlPath value that
+// ssh rejects or reads differently. The whitespace case is therefore proven
+// against the real ssh binary, which parses, expands and prints its effective
+// configuration on a config dump (ssh -G) without connecting: the ControlPath
+// value is double-quoted, because ssh reads every -o value as an ssh_config
+// line and an unquoted space splits it into extra arguments (the macOS app
+// data dir is "~/Library/Application Support/<app>", so every macOS control
+// socket path carries one). A path with a reserved character drops the
+// Control options before ssh is involved, because a double quote cannot be
+// quoted, a percent sign opens a token expansion (an unknown one is fatal, a
+// known one moves the socket) and "${" opens an environment expansion; the
+// fake ssh recording is enough to pin that. The config dump is skipped where
+// no real ssh is on the PATH the process started with.
 
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 
 import { _SessionsSshService } from '#src/main/business/service/sessions/ssh-service-singleton'
@@ -116,7 +134,27 @@ const sshHostFixture: SshHostConfig = {
   url: 'ssh://box',
 }
 
+// Read before any shim prepends the fake ssh, so a config dump reaches the
+// real ssh binary the developer or the CI runner has.
+const loadTimePath = process.env.PATH ?? ''
+const execFileAsync = promisify(execFile)
+const isRealSshInstalled = loadTimePath.split(delimiter).some((directory) => {
+  return existsSync(join(directory, 'ssh'))
+})
+
 let testControlSocketDir = ''
+
+// Feeds arguments to the real ssh binary the way a command does, as options
+// in front of the destination, and returns the effective configuration it
+// prints. A value ssh cannot parse or expand makes the call reject.
+const dumpRealSshConfig = async (params: { args: string[] }): Promise<string> => {
+  const { args } = params
+  const { stdout } = await execFileAsync('ssh', ['-G', '-F', '/dev/null', ...args], {
+    env: { ...process.env, PATH: loadTimePath },
+  })
+
+  return stdout
+}
 
 class TempControlSocketDirSessionsSshService extends _SessionsSshService {
   protected override _resolveControlSocketDir(): string {
@@ -392,16 +430,18 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         })
     }
 
+    // Returns the socket path inside the ControlPath option, and insists on
+    // the double-quoted form ssh needs for a value that carries whitespace.
     const resolveControlPathArg = (params: { args: string[] }): string => {
       const controlPathArg = params.args.find((arg) => {
-        return arg.startsWith('ControlPath=')
+        return arg.startsWith('ControlPath="')
       })
 
-      if (controlPathArg === undefined) {
-        throw new Error('the ssh invocation carries no ControlPath option')
+      if (controlPathArg === undefined || !controlPathArg.endsWith('"')) {
+        throw new Error('the ssh invocation carries no double-quoted ControlPath option')
       }
 
-      return controlPathArg.slice('ControlPath='.length)
+      return controlPathArg.slice('ControlPath="'.length, -1)
     }
 
     const resolveSortedInvocationStrings = (invocations: string[][]): string[] => {
@@ -436,6 +476,7 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         const boxControlPath = resolveControlPathArg({ args: invocationGroups[0] ?? [] })
         expect(boxControlPath.startsWith(controlPathPrefix)).toBe(true)
         expect(boxControlPath.slice(controlPathPrefix.length)).toMatch(/^[0-9a-f]{16}$/)
+        expect(invocationGroups[0]).toContain(`ControlPath="${boxControlPath}"`)
 
         expect(resolveControlPathArg({ args: invocationGroups[1] ?? [] })).toBe(boxControlPath)
         expect(resolveControlPathArg({ args: invocationGroups[2] ?? [] })).not.toBe(boxControlPath)
@@ -444,6 +485,39 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         await recorder.restoreEnvironment()
       }
     })
+
+    it.skipIf(!isRealSshInstalled)(
+      'passes control options that the real ssh reads as the socket path when the directory carries whitespace',
+      async () => {
+        const recorder = await installSshArgRecorder()
+        // Kept short so the macOS socket path limit leaves the Control options
+        // on. The name mixes a space with characters ssh takes literally
+        // inside a double-quoted value.
+        const spacedBaseDir = await mkdtemp(join(tmpdir(), 'up =#$~a ssh-'))
+
+        try {
+          testControlSocketDir = spacedBaseDir
+
+          const service = new TempControlSocketDirSessionsSshService()
+          await service.testHost({ url: 'ssh://box' })
+
+          const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+          const invocationArgs = invocationGroups[0] ?? []
+          // A config dump takes the destination but no remote command, so only
+          // the command goes.
+          const configDump = await dumpRealSshConfig({ args: invocationArgs.slice(0, -1) })
+          const controlSocketPath = resolveControlPathArg({ args: invocationArgs })
+
+          expect(controlSocketPath).toContain(' ssh-')
+          expect(configDump).toContain(`controlpath ${controlSocketPath}\n`)
+          expect(configDump).toContain('controlmaster auto\n')
+          expect(configDump).toContain('controlpersist 60\n')
+        } finally {
+          await rm(spacedBaseDir, { force: true, recursive: true })
+          await recorder.restoreEnvironment()
+        }
+      },
+    )
 
     it('closes every recorded control master once per path and swallows ssh failures', async () => {
       const recorder = await installSshArgRecorder()
@@ -468,8 +542,8 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         const exitInvocations = invocationGroups.slice(3)
         expect(resolveSortedInvocationStrings(exitInvocations)).toEqual(
           resolveSortedInvocationStrings([
-            ['-O', 'exit', '-o', `ControlPath=${boxControlPath}`, 'box'],
-            ['-O', 'exit', '-o', `ControlPath=${otherControlPath}`, 'other'],
+            ['-O', 'exit', '-o', `ControlPath="${boxControlPath}"`, 'box'],
+            ['-O', 'exit', '-o', `ControlPath="${otherControlPath}"`, 'other'],
           ]),
         )
       } finally {
@@ -567,6 +641,42 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         await recorder.restoreEnvironment()
       }
     })
+
+    it.each(['q"', 'p%z', 'd${HOME}'])(
+      'omits the control options when the control socket path carries %s',
+      async (reservedSample) => {
+        const recorder = await installSshArgRecorder()
+        const reservedBaseDir = await mkdtemp(join(tmpdir(), 'up reserved-'))
+
+        try {
+          testControlSocketDir = join(reservedBaseDir, reservedSample)
+          // Ruled out so the test cannot pass through the length limit.
+          const socketPathBytes = Buffer.byteLength(join(testControlSocketDir, 'up-ssh-0123456789abcdef'), 'utf8')
+          expect(socketPathBytes).toBeLessThan(
+            constant.sessions.ssh.controlSocketPathLimitBytesByOs[osUtil.resolvePlatform()],
+          )
+
+          const service = new TempControlSocketDirSessionsSshService()
+          await service.testHost({ url: 'ssh://box' })
+          await service.closeControlMasters()
+
+          const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+          expect(invocationGroups).toHaveLength(1)
+
+          const args = invocationGroups[0] ?? []
+          expect(args).toContain('ServerAliveInterval=15')
+          expect(args).toContain('ServerAliveCountMax=3')
+          expect(
+            args.filter((arg) => {
+              return arg.startsWith('Control')
+            }),
+          ).toEqual([])
+        } finally {
+          await rm(reservedBaseDir, { force: true, recursive: true })
+          await recorder.restoreEnvironment()
+        }
+      },
+    )
 
     it('creates the control socket directory with the restricted mode', async () => {
       const recorder = await installSshArgRecorder()

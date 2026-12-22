@@ -324,9 +324,13 @@ export class _SessionsSshService {
   protected async _exitControlMaster(params: { controlSocketPath: string; destination: string }): Promise<void> {
     const { controlSocketPath, destination } = params
 
-    await execFileAsync('ssh', ['-O', 'exit', '-o', `ControlPath=${controlSocketPath}`, destination], {
-      timeout: constant.sessions.ssh.controlExitTimeoutMs,
-    })
+    await execFileAsync(
+      'ssh',
+      ['-O', 'exit', '-o', this._controlSocketPathToQuotedOptionArg({ controlSocketPath }), destination],
+      {
+        timeout: constant.sessions.ssh.controlExitTimeoutMs,
+      },
+    )
   }
 
   protected _resolveInterruptCommand(params: { sessionId: string }): string {
@@ -381,7 +385,7 @@ export class _SessionsSshService {
         '-o',
         'ControlMaster=auto',
         '-o',
-        `ControlPath=${controlSocketPath}`,
+        this._controlSocketPathToQuotedOptionArg({ controlSocketPath }),
         '-o',
         `ControlPersist=${String(constant.sessions.ssh.controlPersistMs / 1000)}`,
       )
@@ -419,9 +423,25 @@ export class _SessionsSshService {
       return undefined
     }
 
+    if (this._hasControlSocketPathReservedChar({ controlSocketPath })) {
+      return undefined
+    }
+
     this._storeControlSocketDestination({ controlSocketPath, destination: target.destination })
 
     return controlSocketPath
+  }
+
+  protected _controlSocketPathToQuotedOptionArg(params: { controlSocketPath: string }): string {
+    const { controlSocketPath } = params
+
+    return `ControlPath="${controlSocketPath}"`
+  }
+
+  protected _hasControlSocketPathReservedChar(params: { controlSocketPath: string }): boolean {
+    const { controlSocketPath } = params
+
+    return constant.sessions.ssh.controlSocketPathReservedCharRegex.test(controlSocketPath)
   }
 
   protected _storeControlSocketDestination(params: { controlSocketPath: string; destination: string }): void {
