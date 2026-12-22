@@ -1,10 +1,12 @@
-# Contract for the sessions poll service background-polling gate.
-# The contractor resolves flat callable subjects, so the terms drive the scenario
-# functions in __tests__/_poll-service-contract-harness.ts. Each scenario spies
-# the settings repo singleton, installs fake timers, and drives one service
-# instance through window-visibility and mobile-server-flag transitions,
-# returning the snapshot refresh count at every checkpoint. The refreshes
-# themselves are stubbed, so only the scheduling decisions are under test.
+# Contract for the sessions poll service background-polling gate and snapshot
+# emission. The contractor resolves flat callable subjects, so the terms drive
+# the scenario functions in __tests__/_poll-service-contract-harness.ts. Each
+# scenario spies the settings repo singleton, installs fake timers, and drives
+# one service instance through window-visibility and connected-device-count
+# transitions, returning the snapshot refresh count at every checkpoint. The
+# count scenarios stub the refresh itself, so only the scheduling decisions are
+# under test; the emission scenarios stage snapshots and let the real refresh
+# pipeline emit on the app event bus.
 subject: sessionsPollServiceContractHarness
 module: ./__tests__/_poll-service-contract-harness.js
 subjectType: function
@@ -23,26 +25,565 @@ methods:
           - 3
   serverEnabledHiddenMatrixRefreshCounts:
     terms:
-      # Mobile server enabled with the window hidden the whole time: start
-      # refreshes immediately, refreshing keeps scheduling on the interval, and
-      # hiding an already hidden window changes nothing.
+      # A connected device with the window hidden the whole time (the mobile
+      # server is enabled and one device is connected): start refreshes
+      # immediately and the first three idle polls land on the interval, and
+      # once the third has completed the idle backoff arms the next poll three
+      # intervals out, so advancing another two intervals adds nothing. Hiding
+      # an already hidden window changes nothing.
       - params:
           - intervalMs: 1000
         result:
           - 1
           - 3
-          - 5
+          - 3
   serverToggleMatrixRefreshCounts:
     terms:
-      # Toggling the setting while hidden: disabled start refreshes nothing, the
-      # restart after enabling resumes refreshing on the interval, and the
-      # restart after disabling performs the single save-triggered refresh and
-      # then stops scheduling.
+      # The device count crossing the gate while hidden: a zero-device start
+      # refreshes nothing, the device connecting resumes refreshing on the
+      # interval while the save emitted beside it (which only toggles the
+      # mobile server flag) reconciles nothing, and the save after the last
+      # device disconnects refreshes and arms nothing.
       - params:
           - intervalMs: 1000
         result:
           - 0
           - 1
           - 3
+          - 3
+          - 3
+  serverEnabledZeroDevicesStartRefreshCounts:
+    terms:
+      # The mobile server setting alone no longer gates polling: with the window
+      # hidden and zero connected devices start() performs no refresh and arms
+      # no timer.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 0
+          - 0
+  firstDeviceConnectHiddenRefreshCounts:
+    terms:
+      # The window is hidden and no device is connected at start, so polling is
+      # off. The first device connecting turns the gate on: a refresh runs
+      # immediately and the next poll is scheduled with the configured interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 0
+          - 1
+          - 3
+  firstDeviceConnectWhilePausedRefreshCounts:
+    terms:
+      # A device connecting while sessions auto refresh is paused flips the gate
+      # but triggers nothing: no refresh runs and no timer is armed, so time
+      # advancing changes nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 0
+          - 0
+          - 0
+  lastDeviceDisconnectHiddenRefreshCounts:
+    terms:
+      # The last device disconnecting while the window is hidden turns the gate
+      # off: the pending timer is cleared and no further refreshes happen as
+      # time advances.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+  lastDeviceLeftDuringInFlightRefreshCounts:
+    terms:
+      # A refresh that completes while polling is disabled (the last device left
+      # while the connect-triggered refresh was still in flight, window hidden)
+      # arms no timer: advancing two intervals starts no further refresh.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+  deviceCountChangeWithinConnectedRangeRefreshCounts:
+    terms:
+      # Device count changes inside the connected range (one to two, then two
+      # back to one) while the window is hidden: neither change crosses the
+      # gate, so no immediate refresh runs and the already armed timer keeps
+      # firing on the interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  systemSuspendHiddenRefreshCounts:
+    terms:
+      # handleSystemSuspend() while polling on a hidden window with a connected
+      # device: the suspended flag flips the gate off and stop() clears the
+      # pending timer, so advancing two intervals adds nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+  systemResumeStaleSnapshotRefreshCounts:
+    terms:
+      # handleSystemResume() with a stale stored snapshot (fetchedAt long
+      # past): polling resumes with an immediate refresh and the next poll is
+      # armed after it.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 2
+          - 2
+          - 3
+          - 4
+  systemResumeFreshSnapshotRefreshCounts:
+    terms:
+      # handleSystemResume() with a fresh stored snapshot: no refresh runs at
+      # resume, the remainder of the cycle is scheduled, and the poll fires at
+      # fetchedAt + interval (600 ms after the resume, not a fresh interval).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+  suspendDuringInFlightRefreshCounts:
+    terms:
+      # handleSystemSuspend() while the connect-triggered refresh is still in
+      # flight: the refresh completes (its count is kept) but arms no timer
+      # because polling is disabled at completion time, so advancing two
+      # intervals starts nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+  screenLockVisibleStopsRefreshCounts:
+    terms:
+      # Locking the screen while the window is visible with no device turns the
+      # gate off: stop() clears the armed timer (two intervals add nothing
+      # while locked) and unlocking resumes immediately because the stored
+      # snapshot went stale while locked.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 3
+  screenLockUnlockFreshResumeRefreshCounts:
+    terms:
+      # Locking and unlocking while the stored snapshot is still fresh: the
+      # lock stops the timer, the unlock schedules the remainder of the cycle
+      # without a forced refresh, and the poll fires at fetchedAt + interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+  screenLockWithDeviceConnectedRefreshCounts:
+    terms:
+      # Locking the screen while a device is connected (window hidden): the
+      # device keeps the gate open, so the lock neither stops polling nor adds
+      # a refresh, the interval timer keeps firing, and the unlock changes
+      # nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  idleBackoffRefreshCounts:
+    terms:
+      # All-idle polls: the first three polls run at the base interval, the
+      # third trips the idle backoff (its own poll already counted), the next
+      # poll waits the tripled interval (nothing one interval later), then the
+      # cadence continues at the tripled interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 3
+          - 3
+          - 4
+  activeSessionBackoffResetRefreshCounts:
+    terms:
+      # A poll that sees a BUSY session resets the idle count: the following
+      # cycles run at the base interval (polls at every interval), and three
+      # idle polls after it trip the backoff again (nothing at the fourth
+      # interval, the poll lands two intervals later).
+      - params:
+          - intervalMs: 1000
+            status: busy
+        result:
+          - 1
+          - 2
+          - 3
           - 4
           - 4
+          - 5
+      # A WAITING session resets the idle count the same way.
+      - params:
+          - intervalMs: 1000
+            status: waiting
+        result:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 4
+          - 5
+  errorPollLeavesIdleCountRefreshCounts:
+    terms:
+      # An error poll leaves the idle count alone: after three idle polls trip
+      # the backoff, the error poll still arms the tripled interval (nothing
+      # one base interval later, the poll lands two intervals after the
+      # error), so a failing fetch does not snap the cadence back.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 3
+          - 4
+          - 4
+          - 5
+  backoffResolvedIntervalMs:
+    terms:
+      # The resolver arithmetic: the base interval while counting, the
+      # tripled interval once the idle count reaches the threshold, capped at
+      # 30 s (a 20 s base backs off to 30 s), never above the base (a 60 s
+      # base stays 60 s), and a small base simply triples.
+      - params:
+          - checkpoints:
+              - baseIntervalMs: 20000
+                idlePollCount: 2
+              - baseIntervalMs: 20000
+                idlePollCount: 3
+              - baseIntervalMs: 60000
+                idlePollCount: 5
+              - baseIntervalMs: 5000
+                idlePollCount: 10
+        result:
+          - 20000
+          - 30000
+          - 60000
+          - 15000
+  snapBackRefreshCounts:
+    terms:
+      # A manual refreshNow() resets the count: the cycle after it runs at the
+      # base interval and the base cadence continues, instead of the tripped
+      # backoff.
+      - params:
+          - intervalMs: 1000
+            snapBack: manual
+        result:
+          - 1
+          - 3
+          - 4
+          - 5
+          - 6
+      # Showing the window resets the count: with a fresh stored snapshot no
+      # refresh runs at the show, the next timer fires one base interval later
+      # and the base cadence continues.
+      - params:
+          - intervalMs: 1000
+            snapBack: show
+        result:
+          - 1
+          - 3
+          - 3
+          - 4
+          - 5
+      # A device connecting while polling was off resets the count (the
+      # connect-triggered refresh runs at once) and the cycle after it is the
+      # base interval.
+      - params:
+          - intervalMs: 1000
+            snapBack: connect
+        result:
+          - 1
+          - 3
+          - 4
+          - 5
+          - 6
+      # Unlocking the screen resets the count: no refresh runs at the unlock
+      # (the stored snapshot is fresh), the next timer fires at the base
+      # remainder and the base cadence continues.
+      - params:
+          - intervalMs: 1000
+            snapBack: unlock
+        result:
+          - 1
+          - 3
+          - 3
+          - 4
+          - 5
+  fetchedIntervalEmissionCounts:
+    terms:
+      # SESSIONS_FETCHED carries the effective interval of the cycle starting
+      # with that refresh: the base interval while the idle count is below the
+      # threshold, the tripled interval from the third idle poll on, and the
+      # error poll keeps reporting the currently effective interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          emittedFetchedIntervalMs:
+            - 1000
+            - 1000
+            - 3000
+            - 3000
+  pausedBackoffArmsNoTimerRefreshCounts:
+    terms:
+      # Pausing auto refresh through a save arms no timer regardless of the
+      # idle count: after three idle polls tripped the backoff, the pause
+      # clears the pending timer and nothing fires even after five intervals.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 3
+          - 3
+          - 3
+  systemResumeWhileLockedRefreshCounts:
+    terms:
+      # Wake order with the screen locked and the window visible and no device:
+      # handleSystemResume() alone arms nothing while the lock still gates
+      # polling, and only setScreenIsLocked({ isLocked: false }) resumes (the
+      # stale snapshot refreshes at once, then the interval timer fires).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 3
+  systemResumeBackoffResetRefreshCounts:
+    terms:
+      # handleSystemResume() resets the idle count like the other transitions
+      # to enabled: after three idle polls tripped the backoff, the resume
+      # schedules the base remainder and the poll after it continues the base
+      # cadence instead of the tripled interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 3
+          - 3
+          - 4
+          - 5
+  manualRefreshJoiningInFlightTimerRefreshCounts:
+    terms:
+      # A manual refreshNow() that joins a timer refresh still in flight
+      # resets the count before the owner reschedules: the next timer fires
+      # one base interval after the joined refresh, not the tripled interval
+      # the tripped backoff would have armed.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+          - 3
+  settingsSavedUnrelatedFieldRefreshCounts:
+    terms:
+      # A save that changes nothing the poller schedules on (here the sound
+      # volume) performs no refresh, cancels no timer, and the armed timer
+      # keeps firing on the interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+  settingsSavedSshHostsWhileEnabledRefreshCounts:
+    terms:
+      # A save that changes sshHosts while polling is enabled (a device is
+      # connected, window hidden): the timer is cleared, one refresh runs
+      # immediately, and polling is re-armed on the interval after it.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 3
+  settingsSavedSshHostsWhileDisabledRefreshCounts:
+    terms:
+      # The same sshHosts save while polling is disabled (no device, hidden
+      # window): the timer is cleared but no refresh runs, and advancing two
+      # intervals starts nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 0
+          - 0
+          - 0
+  settingsSavedIntervalFreshSnapshotRefreshCounts:
+    terms:
+      # A save that changes sessionsRefreshIntervalMs with a fresh stored
+      # snapshot: no refresh runs, the next poll is re-armed to land at
+      # fetchedAt + the new interval (1600 ms after the save, not a fresh
+      # 2000 ms), so nothing fires before that boundary and the poll fires at
+      # it.
+      - params:
+          - intervalMs: 1000
+            nextIntervalMs: 2000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+  settingsSavedIntervalStaleSnapshotRefreshCounts:
+    terms:
+      # The same interval save with a stale stored snapshot: the resume path
+      # refreshes immediately and arms the new interval from that refresh.
+      - params:
+          - intervalMs: 1000
+            nextIntervalMs: 2000
+        result:
+          - 1
+          - 2
+          - 3
+  settingsSavedPauseToggleRefreshCounts:
+    terms:
+      # Pausing through a save arms nothing (advancing two intervals adds
+      # nothing), and unpausing through a later save resumes: the stale
+      # snapshot refreshes at once and the interval timer fires afterwards.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+          - 3
+  settingsSavedWithUnchangedSettingsRefreshCounts:
+    terms:
+      # A save whose settings are content-equal to the current ones reconciles
+      # nothing: no refresh runs and the armed timer keeps firing on its
+      # original schedule (the poller no longer restarts on every save).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+  deviceConnectDuringInFlightRefreshCounts:
+    terms:
+      # A device connects while a refresh is already in flight (polling was off,
+      # hidden window, a manual refresh started one): the connect-triggered
+      # refresh joins the in-flight one instead of starting a second fetch, and
+      # the next poll is armed only after it completes, so the armed timer fires
+      # on the interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+  deviceConnectWhileVisibleRefreshCounts:
+    terms:
+      # A device connecting while the window is already visible changes nothing:
+      # polling was already on, so there is no transition, no immediate refresh,
+      # and the armed timer keeps firing on the interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+  windowShowHideWithDeviceConnectedRefreshCounts:
+    terms:
+      # A device is connected while hidden, then the window is shown and hidden
+      # again: the stored snapshot is fresh, so showing reschedules the next
+      # poll without an extra refresh, and hiding does not stop polling because
+      # the device keeps the gate open, so the interval timer still fires.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+  unchangedSnapshotEmissionCounts:
+    terms:
+      # Two consecutive refreshes with equal content but a different fetchedAt:
+      # SESSIONS_SNAPSHOT is emitted once (the first refresh, which has no
+      # previous snapshot to compare against) and SESSIONS_FETCHED twice, once
+      # per completed refresh, each carrying its own fetchedAt.
+      - params:
+          - firstFetchedAt: 1000
+            secondFetchedAt: 2000
+        result:
+          emittedFetchedAts:
+            - 1000
+            - 2000
+          emittedSnapshotCount: 1
+  changedSnapshotEmissionCounts:
+    terms:
+      # A refresh whose content differs from the previous one (here a session
+      # status change) emits SESSIONS_SNAPSHOT again, and every completed
+      # refresh still emits SESSIONS_FETCHED with its own fetchedAt.
+      - params:
+          - firstFetchedAt: 1000
+            secondFetchedAt: 2000
+        result:
+          emittedFetchedAts:
+            - 1000
+            - 2000
+          emittedSnapshotCount: 2
+  errorSnapshotEmissionCounts:
+    terms:
+      # Error snapshots follow the same rule: a success turning into an error
+      # emits, an identical persistent error (same message, same sessions) does
+      # not emit again even though its fetchedAt moved, and the error clearing
+      # back to success emits. Every completed refresh still emits
+      # SESSIONS_FETCHED. The per-emission flags pin the sequence (success,
+      # error, success), so a regression that emits a different mix with the
+      # same counts fails.
+      - params:
+          - errorMessage: the ssh host is unreachable
+            firstFetchedAt: 1000
+            secondFetchedAt: 4000
+        result:
+          emittedFetchedCount: 4
+          emittedSnapshotCount: 3
+          emittedSnapshotHasError:
+            - false
+            - true
+            - false
+  keyOrderSnapshotEmissionCounts:
+    terms:
+      # The content compare is key-order-insensitive: the same session with its
+      # object keys inserted in a different order counts as unchanged content,
+      # so the snapshot event is not emitted again.
+      - params:
+          - firstFetchedAt: 1000
+            secondFetchedAt: 2000
+        result:
+          emittedFetchedCount: 2
+          emittedSnapshotCount: 1
+  latestSnapshotAfterUnchangedRefresh:
+    terms:
+      # getSnapshot() returns the newest stored snapshot, including its new
+      # fetchedAt, even when the refresh that produced it emitted no snapshot
+      # event because the content was unchanged.
+      - params:
+          - firstFetchedAt: 1000
+            secondFetchedAt: 2000
+        result:
+          emittedSnapshotCount: 1
+          latestSnapshotFetchedAt: 2000

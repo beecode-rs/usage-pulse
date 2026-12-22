@@ -1,13 +1,13 @@
 import { type ReactElement } from 'react'
 
+import { useTickingNowMs } from '#src/renderer/src/business/hook/use-ticking-now-ms'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
+import { constant } from '#src/renderer/src/util/constant'
 import type { SessionTranscriptStats } from '#src/shared/business/model/session-model'
 
-export const SessionsSessionTranscriptChips = (props: {
-  nowMs: number
-  transcript: SessionTranscriptStats
-}): ReactElement => {
-  const { nowMs, transcript } = props
+export const SessionsSessionTranscriptChips = (props: { transcript: SessionTranscriptStats }): ReactElement => {
+  const { transcript } = props
+  const nowMs = useTickingNowMs({ tickIntervalMs: constant.ui.nowTickIntervalMs })
 
   return (
     <div className="session-card-chips">

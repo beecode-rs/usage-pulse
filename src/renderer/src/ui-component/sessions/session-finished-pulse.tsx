@@ -1,7 +1,5 @@
 import { type CSSProperties, type ReactElement } from 'react'
 
-import { sessionFinishedPulseService } from '#src/renderer/src/business/service/session-finished-pulse-service'
-
 const resolvePulseStyle = (params: { pulseMs: number }): CSSProperties => {
   const { pulseMs } = params
 
@@ -10,12 +8,12 @@ const resolvePulseStyle = (params: { pulseMs: number }): CSSProperties => {
 
 export const SessionsSessionFinishedPulse = (props: {
   finishedAtMs?: number
-  nowMs: number
+  isPulsing: boolean
   pulseMs: number
 }): ReactElement | undefined => {
-  const { finishedAtMs, nowMs, pulseMs } = props
+  const { finishedAtMs, isPulsing, pulseMs } = props
 
-  if (!sessionFinishedPulseService.isPulsing(props)) {
+  if (!isPulsing) {
     return undefined
   }
 

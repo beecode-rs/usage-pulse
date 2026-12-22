@@ -23,6 +23,15 @@ export const rxjsBusIpcForwarder = {
         type: AppEventType.SESSIONS_SNAPSHOT,
       }),
       appEventBusSingleton().subscribe({
+        listener: (update) => {
+          appWindowStoreSingleton().sendToRenderer({
+            channel: IpcChannelMapper.SESSIONS_FETCHED_UPDATE,
+            payload: update,
+          })
+        },
+        type: AppEventType.SESSIONS_FETCHED,
+      }),
+      appEventBusSingleton().subscribe({
         listener: (settings) => {
           appWindowStoreSingleton().sendToRenderer({ channel: IpcChannelMapper.SETTINGS_UPDATE, payload: settings })
         },

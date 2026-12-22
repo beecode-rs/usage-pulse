@@ -2,7 +2,7 @@
 # The contractor resolves flat callable subjects, so the terms drive the scenario
 # functions in __tests__/_usage-poll-service-contract-harness.ts. Each scenario
 # spies the settings repo singleton, installs fake timers, and drives one service
-# instance through window-visibility and mobile-server-flag transitions,
+# instance through window-visibility and connected-device-count transitions,
 # returning the provider poll count at every checkpoint. The polls themselves are
 # stubbed, so only the scheduling decisions are under test.
 subject: usagePollServiceContractHarness
@@ -155,9 +155,10 @@ methods:
           - 3
   serverEnabledHiddenMatrixPollCounts:
     terms:
-      # Mobile server enabled with the window hidden the whole time: start polls
-      # immediately, polling keeps scheduling on the interval, and hiding an
-      # already hidden window changes nothing.
+      # A connected device with the window hidden the whole time (the mobile
+      # server is enabled and one device is connected): start polls immediately,
+      # polling keeps scheduling on the interval, and hiding an already hidden
+      # window changes nothing.
       - params:
           - intervalMs: 1000
         result:
@@ -166,18 +167,463 @@ methods:
           - 5
   serverToggleMatrixPollCounts:
     terms:
-      # Toggling the setting while hidden: disabled start polls nothing, the
-      # restart after enabling resumes polling on the interval, and the restart
-      # after disabling performs the single save-triggered poll and then stops
-      # scheduling.
+      # The device count crossing the gate while hidden: a zero-device start
+      # polls nothing, the save emitted before the device connects (which only
+      # toggles the mobile server flag) reconciles nothing, the device
+      # connecting resumes polling on the interval, and the save after the last
+      # device disconnects polls and arms nothing.
       - params:
           - intervalMs: 1000
         result:
           - 0
           - 1
           - 3
+          - 3
+          - 3
+  serverEnabledZeroDevicesStartPollCounts:
+    terms:
+      # The mobile server setting alone no longer gates polling: with the window
+      # hidden and zero connected devices start() polls nothing and arms no
+      # timers.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 0
+          - 0
+  firstDeviceConnectResumePollCounts:
+    terms:
+      # The first device connecting while polling is off resumes the trackers
+      # like showing the window does: a tracker whose last cycle is stale is
+      # polled at once, a tracker fetched recently is scheduled for the
+      # remainder of its interval, and both keep polling on the interval after
+      # that.
+      - params:
+          - freshTrackerAgeMs: 400
+            intervalMs: 1000
+            staleTrackerAgeMs: 2000
+        result:
+          - freshPollCount: 0
+            stalePollCount: 0
+          - freshPollCount: 0
+            stalePollCount: 1
+          - freshPollCount: 1
+            stalePollCount: 1
+          - freshPollCount: 1
+            stalePollCount: 2
+  lastDeviceDisconnectHiddenPollCounts:
+    terms:
+      # The last device disconnecting while the window is hidden turns the gate
+      # off: the pending timers are cleared and no further polls happen as time
+      # advances.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+  systemSuspendHiddenPollCounts:
+    terms:
+      # handleSystemSuspend() while polling on a hidden window with a connected
+      # device: the suspended flag flips the gate off and stop() clears the
+      # pending timer, so advancing two intervals adds nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+  transientRetrySchedulePollCounts:
+    terms:
+      # A network error (no HTTP status) is transient: the retries wait 30 s,
+      # then 60 s, then 120 s (each poll landing only at the retry deadline,
+      # never a millisecond before), and once the failures outnumber the delay
+      # table the schedule falls back to the normal interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+          - 3
           - 4
+          - 5
+  transientRetryRecoveryPollCounts:
+    terms:
+      # An OK poll after two transient failures resets the count: the success
+      # lands at the second retry deadline and the polls after it follow the
+      # normal interval again (one interval apart, not another retry delay).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 2
+          - 2
+          - 3
           - 4
+          - 5
+  nonTransientStatusPollCounts:
+    terms:
+      # A 401 is not transient: the failure count clears and the next poll
+      # follows the normal interval at once (no retry delay).
+      - params:
+          - intervalMs: 1000
+            status: 401
+        result:
+          - 1
+          - 1
+          - 2
+  transientStatusesPollCounts:
+    terms:
+      # 429 and 503 are both transient: 429 schedules the 30 s retry and the
+      # 503 failure after it schedules the 60 s retry.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  transientRetryReportedIntervals:
+    terms:
+      # During a retry the reported refreshIntervalMs is the retry delay, the
+      # real length of the running cycle, so the progress bar and the interval
+      # label describe it; nextRefreshAt reflects the same 30 s deadline.
+      # After an OK poll the report goes back to the regular interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          recoveredInterval:
+            nextRefreshDeltaMs: 1000
+            refreshIntervalMs: 1000
+          retryInterval:
+            nextRefreshDeltaMs: 30000
+            refreshIntervalMs: 30000
+  accessTokenErrorPollCounts:
+    terms:
+      # An error thrown while resolving the access token is not transient (it
+      # is wrapped as an access-token poll error): the snapshot carries the
+      # original message and the next poll follows the normal interval, with
+      # no retry delay.
+      - params:
+          - intervalMs: 1000
+        result:
+          errorMessage: scenario access token unavailable
+          pollCounts:
+            - 1
+            - 1
+            - 2
+  tokenRefreshErrorPollCounts:
+    terms:
+      # A token refresh command failure after a 401 is not transient either:
+      # the snapshot carries the original refresh failure message and the
+      # next poll follows the normal interval (the second poll fetches with
+      # the stale token and succeeds).
+      - params:
+          - intervalMs: 1000
+        result:
+          errorMessage: scenario refresh command failed
+          pollCounts:
+            - 1
+            - 1
+            - 2
+  providerNetworkErrorPollCounts:
+    terms:
+      # A provider fetch error without an HTTP status is still transient: the
+      # first retry waits 30 s (nothing before the deadline, the poll lands
+      # at it).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+  removedWhileInFlightTrackerRetryCountResetPollCounts:
+    terms:
+      # A transient failure whose poll completes after a save removed the
+      # tracker creates no failure count (the count update skips trackers
+      # that no longer exist): re-adding the tracker under the same id starts
+      # the retries from the 30 s first delay, not the 60 s second delay.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  removedTrackerRetryCountResetPollCounts:
+    terms:
+      # Removing the tracker through a save clears its failure count: the
+      # removal cancels the pending retry (nothing fires in its window), and
+      # re-adding the tracker starts the retries from the first delay again
+      # (the poll after the re-add waits 30 s, not 60 s).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  pausedTrackerRetryPollCounts:
+    terms:
+      # A save pausing the tracker after a transient failure cancels the
+      # pending retry and arms nothing: no poll happens even after a minute.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+  disabledPollingRetryPollCounts:
+    terms:
+      # A transient failure whose poll completes while polling is disabled
+      # (the last device left during the in-flight poll) arms no retry timer:
+      # nothing fires even after a minute.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+  systemResumeTrackerResumePollCounts:
+    terms:
+      # handleSystemResume() resumes every tracker through the resume rules:
+      # the tracker whose last cycle is stale is polled at once, the tracker
+      # fetched recently is scheduled for the remainder of its interval (600 ms
+      # after the resume, not a fresh interval), and the paused tracker is left
+      # alone entirely.
+      - params:
+          - freshTrackerAgeMs: 400
+            intervalMs: 1000
+            staleTrackerAgeMs: 2000
+        result:
+          - freshPollCount: 0
+            pausedPollCount: 0
+            stalePollCount: 0
+          - freshPollCount: 0
+            pausedPollCount: 0
+            stalePollCount: 1
+          - freshPollCount: 1
+            pausedPollCount: 0
+            stalePollCount: 1
+          - freshPollCount: 1
+            pausedPollCount: 0
+            stalePollCount: 2
+  suspendDuringInFlightPollCounts:
+    terms:
+      # handleSystemSuspend() while the connect-triggered poll is still in
+      # flight: the poll completes (its count is kept) but arms no timer
+      # because polling is disabled at completion time, so advancing two
+      # intervals starts nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+  screenLockVisibleStopsPollCounts:
+    terms:
+      # Locking the screen while the window is visible with no device turns the
+      # gate off: stop() clears the armed timer (two intervals add nothing
+      # while locked) and unlocking resumes immediately because the tracker's
+      # last poll went stale while locked.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 3
+  screenLockUnlockFreshResumePollCounts:
+    terms:
+      # Locking and unlocking while the tracker's last poll is still fresh: the
+      # lock stops the timer, the unlock schedules the remainder of the cycle
+      # without a forced poll, and the poll fires at fetchedAt + interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 1
+          - 2
+  screenLockWithDeviceConnectedPollCounts:
+    terms:
+      # Locking the screen while a device is connected (window hidden): the
+      # device keeps the gate open, so the lock neither stops polling nor adds
+      # a poll, the interval timer keeps firing, and the unlock changes
+      # nothing.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 2
+          - 3
+  systemResumeWhileLockedPollCounts:
+    terms:
+      # Wake order with the screen locked and the window visible and no device:
+      # handleSystemResume() alone arms nothing while the lock still gates
+      # polling, and only setScreenIsLocked({ isLocked: false }) resumes (the
+      # stale tracker polls at once, then the interval timer fires).
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
+          - 3
+  settingsSavedRemovedTrackerDuringInFlightPollCounts:
+    terms:
+      # A save removing tracker a while a's connect-triggered poll is still in
+      # flight: the poll completes but arms no timer afterwards (a is gone
+      # from the settings at completion time), so a never polls again while b
+      # keeps firing on its own timer.
+      - params:
+          - intervalMs: 1000
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 2
+          - - 1
+            - 3
+  settingsSavedTrackerMutationPollCounts:
+    terms:
+      # A save outside trackers (the sound volume) reconciles nothing: no poll
+      # runs and both trackers' timers keep firing on the interval.
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: unrelated
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 2
+            - 2
+          - - 3
+            - 3
+      # Pausing tracker a through a save: a's timer is cleared and a is not
+      # resumed (no poll for either tracker at the save), while b's timer keeps
+      # firing on the interval.
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: pause
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 2
+          - - 1
+            - 3
+      # Changing tracker a's access token (a non-scheduling field) while
+      # polling is enabled: a is polled once at the save and re-armed, while b
+      # stays on its own timer.
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: accessToken
+        result:
+          - - 1
+            - 1
+          - - 2
+            - 1
+          - - 3
+            - 2
+          - - 4
+            - 3
+      # Changing only tracker a's scheduling fields (both refresh intervals)
+      # with a fresh last poll: a is re-armed without a poll and its next poll
+      # lands at fetchedAt + the new interval, while b stays untouched.
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: interval
+              newIntervalMs: 2000
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 2
+          - - 2
+            - 3
+      # Removing tracker a through a save: a's timer is cleared and a never
+      # polls again, while b keeps firing on the interval.
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: remove
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 2
+          - - 1
+            - 3
+      # Adding tracker c through a save: c is polled once at the save and
+      # armed, and it joins the interval cadence with a and b (c has no count
+      # before the save).
+      - params:
+          - intervalMs: 1000
+            mutation:
+              kind: add
+        result:
+          - - 1
+            - 1
+            - 0
+          - - 1
+            - 1
+            - 1
+          - - 2
+            - 2
+            - 2
+          - - 3
+            - 3
+            - 3
+      # The same access-token change while polling is disabled (the last device
+      # left after the baseline): a's timer is cancelled but no poll runs.
+      - params:
+          - intervalMs: 1000
+            isGateDisabledAfterStart: true
+            mutation:
+              kind: accessToken
+        result:
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 1
+          - - 1
+            - 1
+  secondDeviceConnectHiddenPollCounts:
+    terms:
+      # A second device connecting while one is already connected does not cross
+      # the gate: no poll runs immediately and the armed timer keeps firing on
+      # the interval.
+      - params:
+          - intervalMs: 1000
+        result:
+          - 1
+          - 1
+          - 2
   triggerTrackerOutcome:
     terms:
       # A trigger prompt that exits cleanly: the tracker's own provider sends the

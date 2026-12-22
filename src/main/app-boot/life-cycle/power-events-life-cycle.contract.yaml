@@ -1,0 +1,156 @@
+# Contract for the power events life cycle resume sequencing.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_power-events-life-cycle-contract-harness.ts.
+# The harness mocks electron with a fake powerMonitor (an on/off listener
+# registry the scenarios emit into) and a controllable net.isOnline, spies the
+# four resume steps on the real poll, ssh and remote usage singletons, and
+# drives one lifecycle through power events under fake timers, returning the
+# step call counts at every checkpoint.
+subject: powerEventsLifeCycleContractHarness
+module: ./__tests__/_power-events-life-cycle-contract-harness.js
+subjectType: function
+methods:
+  resumeOnlineStepCallCounts:
+    terms:
+      # A resume with the network online: no step runs before the 5 s resume
+      # delay elapses, then all four run once in the same tick (remote usage
+      # reconnect, usage resume, control masters closed, sessions resume).
+      - params: []
+        result:
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 1
+            reconnectCallCount: 1
+            sessionsResumeCallCount: 1
+            usageResumeCallCount: 1
+  resumeWithFailingReconnectStepCallCounts:
+    terms:
+      # A resume whose remote usage reconnect throws: the throw is swallowed
+      # and every other resume step still runs exactly once (usage resume,
+      # control masters closed, sessions resume).
+      - params: []
+        result:
+          closeControlMastersCallCount: 1
+          reconnectCallCount: 1
+          sessionsResumeCallCount: 1
+          usageResumeCallCount: 1
+  secondResumeDuringOnlineWaitStepCallCounts:
+    terms:
+      # A second resume arriving during the online wait cancels the pending
+      # online poll and restarts the 5 s delay from the later event: no step
+      # runs before the new delay elapses and the steps run once, not twice.
+      - params: []
+        result:
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 1
+            reconnectCallCount: 1
+            sessionsResumeCallCount: 1
+            usageResumeCallCount: 1
+  resumeOfflineThenOnlineStepCallCounts:
+    terms:
+      # A resume while offline: the 5 s delay elapses into the online wait, the
+      # 2 s online poll cadence holds the steps back while the network stays
+      # offline, and the first poll tick after the network comes back proceeds
+      # with all four steps.
+      - params: []
+        result:
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 1
+            reconnectCallCount: 1
+            sessionsResumeCallCount: 1
+            usageResumeCallCount: 1
+  resumeOfflineForGoodStepCallCounts:
+    terms:
+      # A resume while the network never comes back: the online wait holds the
+      # steps back until resumeDelayMs + maxOnlineWaitMs (35 s) has elapsed,
+      # then the steps proceed anyway, once.
+      - params: []
+        result:
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 0
+            reconnectCallCount: 0
+            sessionsResumeCallCount: 0
+            usageResumeCallCount: 0
+          - closeControlMastersCallCount: 1
+            reconnectCallCount: 1
+            sessionsResumeCallCount: 1
+            usageResumeCallCount: 1
+  suspendDuringResumeDelayStepCallCounts:
+    terms:
+      # A suspend arriving during the 5 s resume delay cancels the pending
+      # resume: both poll services see the suspend and nothing else runs even
+      # after a minute.
+      - params: []
+        result:
+          closeControlMastersCallCount: 0
+          reconnectCallCount: 0
+          sessionsResumeCallCount: 0
+          sessionsSuspendCallCount: 1
+          usageResumeCallCount: 0
+          usageSuspendCallCount: 1
+  suspendDuringCloseControlMastersStepCallCounts:
+    terms:
+      # A suspend arriving while closeControlMasters is still pending runs the
+      # first two steps (reconnect, usage resume) and closes the masters, but
+      # the suspend generation bump prevents the final sessions resume once
+      # the close resolves.
+      - params: []
+        result:
+          closeControlMastersCallCount: 1
+          reconnectCallCount: 1
+          sessionsResumeCallCount: 0
+          sessionsSuspendCallCount: 1
+          usageResumeCallCount: 1
+          usageSuspendCallCount: 1
+  lockUnlockScreenFlags:
+    terms:
+      # lock-screen and unlock-screen reach setScreenIsLocked on both poll
+      # services with the matching flag, in event order.
+      - params: []
+        result:
+          sessionsSetScreenIsLockedFlags:
+            - true
+            - false
+          usageSetScreenIsLockedFlags:
+            - true
+            - false
+  eventsAfterDestroyStepCallCounts:
+    terms:
+      # destroy() removes all four powerMonitor listeners: no events reach the
+      # poll services afterwards (emitting all four events and advancing a
+      # minute calls nothing) and no listener remains registered.
+      - params: []
+        result:
+          closeControlMastersCallCount: 0
+          lockScreenListenerCount: 0
+          reconnectCallCount: 0
+          resumeListenerCount: 0
+          sessionsHandleSystemResumeCallCount: 0
+          sessionsHandleSystemSuspendCallCount: 0
+          suspendListenerCount: 0
+          unlockScreenListenerCount: 0
+          usageHandleSystemResumeCallCount: 0
+          usageHandleSystemSuspendCallCount: 0

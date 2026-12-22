@@ -553,6 +553,16 @@ body {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .provider-card-refresh.is-refreshing svg {
+    animation: none;
+  }
+
+  .provider-card-trigger.is-triggering svg {
+    animation: none;
+  }
+}
+
 .provider-card-pause {
   align-items: center;
   background: transparent;

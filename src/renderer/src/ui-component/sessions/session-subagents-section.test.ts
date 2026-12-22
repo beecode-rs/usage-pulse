@@ -41,7 +41,6 @@ const renderSection = (params: {
   return renderToStaticMarkup(
     createElement(SessionsSubagentsSection, {
       isExpanded,
-      nowMs: 301000,
       onToggle: () => undefined,
       ownStatus,
       subagents,

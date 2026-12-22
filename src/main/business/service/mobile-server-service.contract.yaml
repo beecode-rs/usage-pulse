@@ -74,6 +74,28 @@ methods:
             appVersion: '0.6.1-test'
             ok: true
           status: 200
+  sessionFinishedFromStoredBaselineMessage:
+    terms:
+      # Production wiring of the derived events baseline: the server starts the
+      # derived events service with its default param, which reads the poll
+      # service singleton's stored snapshot (spied here to hold one BUSY
+      # session). The unchanged poll in between is suppressed by M1 and never
+      # reaches the bus, so the only snapshot emitted after the server start is
+      # the changed one, and it delivers a session-finished message with the
+      # IDLE session to the connected device.
+      - params:
+          - token: test-token
+        result:
+          session:
+            cwd: /home/user/proj-a
+            kind: claude-code
+            name: session-a
+            pid: 1234
+            provider: claude-code
+            sessionId: s-a
+            startedAt: 1726000000000
+            status: idle
+          type: session-finished
   sessionInterruptResponse:
     terms:
       # A valid local interrupt command (no hostId) reaches the sessions service

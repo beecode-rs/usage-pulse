@@ -8,6 +8,7 @@ import { sessionFinishedPulseService } from '#src/renderer/src/business/service/
 import { SessionSoundService } from '#src/renderer/src/business/service/session-sound-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
+import { windowClientService } from '#src/renderer/src/business/service/window-client-service'
 import { AboutPage } from '#src/renderer/src/ui-component/about/page'
 import { AppShellFooter } from '#src/renderer/src/ui-component/app-shell/footer'
 import '#src/renderer/src/ui-component/app-shell/app-shell.css'
@@ -396,6 +397,19 @@ export const AppShell = (): ReactElement => {
     void loadSessions()
 
     return sessionsClientService.subscribeToSessionsUpdates({ onUpdate: handleSessionsSnapshot })
+  }, [])
+
+  useEffect(() => {
+    const reportRendererVisibility = (): void => {
+      void windowClientService.setRendererVisibility({ isVisible: document.visibilityState === 'visible' })
+    }
+
+    reportRendererVisibility()
+    document.addEventListener('visibilitychange', reportRendererVisibility)
+
+    return () => {
+      document.removeEventListener('visibilitychange', reportRendererVisibility)
+    }
   }, [])
 
   useEffect(() => {

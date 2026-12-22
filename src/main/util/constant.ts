@@ -1,3 +1,4 @@
+import { OS } from '#src/shared/business/enum/os-enum'
 import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-trigger-day-mapper-enum'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { UsageSeverityLevel } from '#src/shared/business/enum/usage-severity-level-enum'
@@ -156,6 +157,9 @@ export const constant = {
   digitsOnlyRegex: /^\d+$/,
   http: {
     errorBodyMaxLength: 300,
+  },
+  jsonlTailReader: {
+    cacheEntryLimit: 500,
   },
   linuxProcDir: '/proc',
   lsofPidLineRegex: /^p(\d+)$/,
@@ -327,6 +331,18 @@ end tell`,
       claudeSubagentsMetaMarker,
       claudeSubagentsSessionMarker,
       connectTimeoutMs: 5_000,
+      controlExitTimeoutMs: 5_000,
+      controlPersistMs: 60_000,
+      controlSocketDirMode: 0o700,
+      controlSocketDirName: 'ssh',
+      controlSocketHashLength: 16,
+      controlSocketPathLimitBytesByOs: {
+        [OS.LINUX]: 108,
+        [OS.MACOS]: 104,
+        [OS.WINDOWS]: 0,
+      },
+      controlSocketPrefix: 'up-ssh-',
+      defaultPort: 22,
       hostCacheTtlMs: 15_000,
       interruptTimeoutMs: 15_000,
       maxBufferBytes: 10 * 1024 * 1024,
@@ -336,11 +352,23 @@ end tell`,
       remoteOpenCodeInterruptCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; opencode api session.interrupt --param "sessionID=${openCodeSessionIdPlaceholder}"'`,
       remoteOpenCodeSessionsCommand: String.raw`bash -lc 'PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; S="$(opencode service status 2>/dev/null)"; if [ -n "$S" ] && [ "$S" != "stopped" ]; then opencode api GET "/api/session?limit=${String(openCodeSessionsLimit)}"; printf "\n${openCodeEnvelopeMarker}\n"; A="$(opencode api GET /api/session/active 2>/dev/null || printf "{\"data\":{}}")"; printf "%s" "$A"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/form" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; printf "["; SEP=""; for ID in $(printf "%s" "$A" | grep -oE "ses_[A-Za-z0-9]+"); do printf "%s" "$SEP"; opencode api GET "/api/session/$ID/permission" 2>/dev/null || printf "{\"data\":[]}"; SEP=","; done; printf "]"; printf "\n${openCodeEnvelopeMarker}\n"; for P in $(pgrep -x opencode 2>/dev/null); do C="$(tr "\0" " " < /proc/$P/cmdline 2>/dev/null)"; case "$C" in *" run "*|*" serve "*|*" api "*) : ;; *) readlink /proc/$P/cwd 2>/dev/null ;; esac; done | sort -u; else printf "{\"data\":[]}\n${openCodeEnvelopeMarker}\n{\"data\":{}}\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n[]\n${openCodeEnvelopeMarker}\n"; fi'`,
       remoteProbeCommand: 'true',
+      serverAliveCountMax: 3,
+      serverAliveIntervalMs: 15_000,
       testTimeoutMs: 8_000,
     },
   },
+  sessionsRefreshBackoff: {
+    idlePollCount: 3,
+    intervalMultiplier: 3,
+    maxIntervalMs: 30_000,
+  },
   sessionTranscript: {
     cacheEntryLimit: 500,
+  },
+  systemPower: {
+    maxOnlineWaitMs: 30_000,
+    onlinePollIntervalMs: 2_000,
+    resumeDelayMs: 5_000,
   },
   tcpPort: {
     max: 65_535,
@@ -355,6 +383,11 @@ end tell`,
     debInstallUnauthorizedExitCode: 127,
     downloadPartialFileSuffix: '.part',
     installStderrTailMaxLength: 2048,
+  },
+  usagePoll: {
+    transientRetryDelaysMs: [30_000, 60_000, 120_000],
+    transientRetryMinStatus: 500,
+    transientRetryStatuses: [429],
   },
   usageSeverityLevelRank: {
     [UsageSeverityLevel.FILLING_UP]: 1,

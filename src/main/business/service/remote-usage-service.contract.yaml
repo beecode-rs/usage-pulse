@@ -1,0 +1,22 @@
+# Contract for the remote usage service reconnect step.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_remote-usage-service-contract-harness.ts.
+# The harness mocks the remote server ws client module with a recording fake
+# (every constructed client counts its connect calls), spies the settings repo
+# fetch with two configured remote servers, and drives one service instance
+# through start() (which connects once per server at creation) and reconnect().
+subject: remoteUsageServiceContractHarness
+module: ./__tests__/_remote-usage-service-contract-harness.js
+subjectType: function
+methods:
+  reconnectConnectCallsPerServer:
+    terms:
+      # reconnect() after start() calls connect() exactly once per configured
+      # remote server (the start-time connects are reset away first), on the
+      # same stored connections.
+      - params: []
+        result:
+          connectCallsByServer:
+            - 1
+            - 1
+          createdConnectionCount: 2

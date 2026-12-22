@@ -7,13 +7,26 @@
 // remote interrupt command (opencode api session.interrupt), so the interrupt
 // flow is covered end to end: the success path, the host failure that reaches
 // the caller as a wrapped message, and the two guards that reject before ssh
-// runs (a session id with shell characters, an unusable host url). Fresh
-// service instances per test bypass the per-host result cache.
+// runs (a session id with shell characters, an unusable host url). The fake
+// ssh also records its argv (one blank-line separated group per invocation,
+// guarded by a mkdir lock so concurrent invocations cannot interleave)
+// when USAGE_PULSE_SSH_DUMP_ARGS points at a file, which pins the control
+// multiplexing args: the ServerAlive and Control options on the non-Windows
+// path, the stable hashed ControlPath per target, the -O exit invocation once
+// per recorded path (failures swallowed, the map cleared after), the socket
+// path limit guard (an over-long path omits the Control options and records
+// nothing, a 103-byte path stays within the macOS limit), the 0700 directory
+// mode, the fallbacks that omit the Control options when the socket directory
+// cannot be created or is a regular file, and the windows platform path with
+// no Control options at all. Every service instance pins the control-socket
+// directory to a temp dir, so the ControlMaster args resolve without the real
+// app data directory. Fresh service instances per test bypass the per-host
+// result cache.
 
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { _SessionsSshService } from '#src/main/business/service/sessions/ssh-service-singleton'
 import { constant } from '#src/main/util/constant'
@@ -25,6 +38,30 @@ import { type SshHostConfig } from '#src/shared/business/model/settings-model'
 
 const fakeSshScript = `#!/bin/sh
 for remoteCommand in "$@"; do :; done
+if [ -n "$USAGE_PULSE_SSH_DUMP_ARGS" ]; then
+  dumpLockDir="$USAGE_PULSE_SSH_DUMP_ARGS.lock"
+  while ! mkdir "$dumpLockDir" 2>/dev/null; do
+    sleep 0.01
+  done
+  dumpGroup=""
+  for sshArg in "$@"; do
+    dumpGroup="$dumpGroup$sshArg
+"
+  done
+  dumpGroup="$dumpGroup
+"
+  printf '%s' "$dumpGroup" >> "$USAGE_PULSE_SSH_DUMP_ARGS"
+  rmdir "$dumpLockDir"
+fi
+case " $* " in
+  *" -O exit "*)
+    if [ -n "$USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE" ]; then
+      printf '%s\\n' 'fake ssh: control exit failed' >&2
+      exit 1
+    fi
+    exit 0
+    ;;
+esac
 case "$remoteCommand" in
   *"claude agents"*)
     if [ -n "$USAGE_PULSE_SSH_CLAUDE_FAILURE" ]; then
@@ -79,6 +116,14 @@ const sshHostFixture: SshHostConfig = {
   url: 'ssh://box',
 }
 
+let testControlSocketDir = ''
+
+class TempControlSocketDirSessionsSshService extends _SessionsSshService {
+  protected override _resolveControlSocketDir(): string {
+    return testControlSocketDir
+  }
+}
+
 const claudeFailureMessage = "connecting to 'ssh://box' failed: fake ssh: claude agents exec failed"
 const interruptFailureMessage =
   "stopping the OpenCode session 'ses_op_remote' on 'ssh://box' failed: fake ssh: interrupt exec failed"
@@ -93,17 +138,21 @@ const resolveSessionIds = (sessions: SessionInfo[]): string[] => {
 
 const installSshShims = async () => {
   const binDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-bin-'))
+  const controlSocketDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-control-'))
   const originalPath = process.env.PATH
   const originalClaudeFailure = process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   const originalClaudeSubagents = process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
+  const originalControlExitFailure = process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
   const originalInterruptFailure = process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   const originalOpencodeFailure = process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
   await writeFile(join(binDir, 'ssh'), fakeSshScript, 'utf8')
   await chmod(join(binDir, 'ssh'), 0o755)
   process.env.PATH = `${binDir}${delimiter}${originalPath}`
+  testControlSocketDir = controlSocketDir
   delete process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   delete process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
+  delete process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
   delete process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   delete process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
@@ -121,6 +170,12 @@ const installSshShims = async () => {
         process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = originalClaudeSubagents
       }
 
+      if (originalControlExitFailure === undefined) {
+        delete process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
+      } else {
+        process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE = originalControlExitFailure
+      }
+
       if (originalInterruptFailure === undefined) {
         delete process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
       } else {
@@ -135,12 +190,16 @@ const installSshShims = async () => {
 
       process.env.PATH = originalPath
       await rm(binDir, { force: true, recursive: true })
+      await rm(controlSocketDir, { force: true, recursive: true })
     },
     setClaudeFailure: () => {
       process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE = 'true'
     },
     setClaudeSubagents: () => {
       process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS = 'true'
+    },
+    setControlExitFailure: () => {
+      process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE = 'true'
     },
     setInterruptFailure: () => {
       process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE = 'true'
@@ -151,12 +210,34 @@ const installSshShims = async () => {
   }
 }
 
+// Records every fake ssh invocation's argv (one blank-line separated group per
+// invocation) so the control master arg and close assertions can inspect what
+// the service actually passed to ssh.
+const installSshArgRecorder = async (): Promise<{
+  dumpPath: string
+  restoreEnvironment: () => Promise<void>
+}> => {
+  const shim = await installSshShims()
+  const argsDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-args-'))
+  const dumpPath = join(argsDir, 'ssh-args.log')
+  process.env.USAGE_PULSE_SSH_DUMP_ARGS = dumpPath
+
+  return {
+    dumpPath,
+    restoreEnvironment: async () => {
+      delete process.env.USAGE_PULSE_SSH_DUMP_ARGS
+      await shim.restoreEnvironment()
+      await rm(argsDir, { force: true, recursive: true })
+    },
+  }
+}
+
 const listMergedSessions = async (): Promise<{
   errorMessage: string | undefined
   sessions: SessionInfo[]
   unreachableHostCount: number
 }> => {
-  const service = new _SessionsSshService()
+  const service = new TempControlSocketDirSessionsSshService()
   const remoteResults = await service.listRemoteSessions({ hosts: [sshHostFixture] })
   const mergedSnapshot = service.mergeSessionSnapshots({
     localSnapshot: { fetchedAt: 0, sessions: [], unreachableHosts: [] },
@@ -294,13 +375,281 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
 )
 
 describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
+  '_SessionsSshService control master [contract supplement]',
+  () => {
+    const resolveSshInvocationGroups = async (params: { dumpPath: string }): Promise<string[][]> => {
+      const dump = await readFile(params.dumpPath, 'utf8')
+
+      return dump
+        .split('\n\n')
+        .map((group) => {
+          return group.split('\n').filter((line) => {
+            return line !== ''
+          })
+        })
+        .filter((group) => {
+          return group.length > 0
+        })
+    }
+
+    const resolveControlPathArg = (params: { args: string[] }): string => {
+      const controlPathArg = params.args.find((arg) => {
+        return arg.startsWith('ControlPath=')
+      })
+
+      if (controlPathArg === undefined) {
+        throw new Error('the ssh invocation carries no ControlPath option')
+      }
+
+      return controlPathArg.slice('ControlPath='.length)
+    }
+
+    const resolveSortedInvocationStrings = (invocations: string[][]): string[] => {
+      return invocations
+        .map((args) => {
+          return args.join(' ')
+        })
+        .sort()
+    }
+
+    it('passes the keep-alive and control multiplexing options with a stable hashed control path', async () => {
+      const recorder = await installSshArgRecorder()
+
+      try {
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+        await service.testHost({ url: 'ssh://box' })
+        await service.testHost({ url: 'ssh://other-user@box' })
+        await service.testHost({ url: 'ssh://box:2222' })
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        expect(invocationGroups).toHaveLength(4)
+
+        invocationGroups.forEach((args) => {
+          expect(args).toContain('ServerAliveInterval=15')
+          expect(args).toContain('ServerAliveCountMax=3')
+          expect(args).toContain('ControlMaster=auto')
+          expect(args).toContain('ControlPersist=60')
+        })
+
+        const controlPathPrefix = `${testControlSocketDir}/up-ssh-`
+        const boxControlPath = resolveControlPathArg({ args: invocationGroups[0] ?? [] })
+        expect(boxControlPath.startsWith(controlPathPrefix)).toBe(true)
+        expect(boxControlPath.slice(controlPathPrefix.length)).toMatch(/^[0-9a-f]{16}$/)
+
+        expect(resolveControlPathArg({ args: invocationGroups[1] ?? [] })).toBe(boxControlPath)
+        expect(resolveControlPathArg({ args: invocationGroups[2] ?? [] })).not.toBe(boxControlPath)
+        expect(resolveControlPathArg({ args: invocationGroups[3] ?? [] })).not.toBe(boxControlPath)
+      } finally {
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('closes every recorded control master once per path and swallows ssh failures', async () => {
+      const recorder = await installSshArgRecorder()
+
+      try {
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+        await service.testHost({ url: 'ssh://box' })
+        await service.testHost({ url: 'ssh://other' })
+        process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE = 'true'
+
+        await expect(service.closeControlMasters()).resolves.toBeUndefined()
+        await service.closeControlMasters()
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        expect(invocationGroups).toHaveLength(5)
+
+        const boxControlPath = resolveControlPathArg({ args: invocationGroups[0] ?? [] })
+        const otherControlPath = resolveControlPathArg({ args: invocationGroups[2] ?? [] })
+        expect(otherControlPath).not.toBe(boxControlPath)
+
+        const exitInvocations = invocationGroups.slice(3)
+        expect(resolveSortedInvocationStrings(exitInvocations)).toEqual(
+          resolveSortedInvocationStrings([
+            ['-O', 'exit', '-o', `ControlPath=${boxControlPath}`, 'box'],
+            ['-O', 'exit', '-o', `ControlPath=${otherControlPath}`, 'other'],
+          ]),
+        )
+      } finally {
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('omits the control options when the control socket directory cannot be created', async () => {
+      const recorder = await installSshArgRecorder()
+      const blockedDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-blocked-'))
+      const blockedFilePath = join(blockedDir, 'blocked-file')
+
+      try {
+        await writeFile(blockedFilePath, 'not a directory', 'utf8')
+        testControlSocketDir = join(blockedFilePath, 'ssh')
+
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        const args = invocationGroups[0] ?? []
+
+        expect(args).toContain('ServerAliveInterval=15')
+        expect(args).toContain('ServerAliveCountMax=3')
+        expect(
+          args.filter((arg) => {
+            return arg.startsWith('Control')
+          }),
+        ).toEqual([])
+      } finally {
+        await rm(blockedDir, { force: true, recursive: true })
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('omits the control options and records nothing when the control socket path would exceed the platform limit', async () => {
+      const recorder = await installSshArgRecorder()
+      const limitBaseDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-limit-'))
+      // 24 bytes are the joining slash plus the up-ssh-<16 hex> file name, so
+      // this directory puts the socket path far above both the macOS limit
+      // (104) and the Linux limit (108).
+      const overLongDir = join(limitBaseDir, 'x'.repeat(120))
+
+      try {
+        expect(overLongDir.length + 24).toBeGreaterThanOrEqual(
+          constant.sessions.ssh.controlSocketPathLimitBytesByOs[OS.LINUX],
+        )
+        testControlSocketDir = overLongDir
+
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+        await service.closeControlMasters()
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        expect(invocationGroups).toHaveLength(1)
+
+        const args = invocationGroups[0] ?? []
+        expect(args).toContain('ServerAliveInterval=15')
+        expect(args).toContain('ServerAliveCountMax=3')
+        expect(
+          args.filter((arg) => {
+            return arg.startsWith('Control')
+          }),
+        ).toEqual([])
+      } finally {
+        await rm(limitBaseDir, { force: true, recursive: true })
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('accepts a control socket path that stays within the macOS limit', async () => {
+      const recorder = await installSshArgRecorder()
+      const limitBaseDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-limit-'))
+      // The joining slash plus the up-ssh-<16 hex> file name add 24 bytes, so
+      // a directory of exactly 79 bytes yields a 103-byte socket path, one
+      // byte below the macOS limit of 104 (and below the Linux limit of 108).
+      const exactDirNameLength = 79 - limitBaseDir.length - 1
+
+      try {
+        if (exactDirNameLength < 0) {
+          throw new Error(`the tmpdir [${limitBaseDir}] is too long for an exact-length control dir fixture`)
+        }
+        testControlSocketDir = join(limitBaseDir, 'x'.repeat(exactDirNameLength))
+
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        const args = invocationGroups[0] ?? []
+        expect(args).toContain('ControlMaster=auto')
+        expect(args).toContain('ControlPersist=60')
+        expect(resolveControlPathArg({ args })).toHaveLength(103)
+      } finally {
+        await rm(limitBaseDir, { force: true, recursive: true })
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('creates the control socket directory with the restricted mode', async () => {
+      const recorder = await installSshArgRecorder()
+      const modeBaseDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-mode-'))
+      const controlDir = join(modeBaseDir, 'ssh')
+
+      try {
+        testControlSocketDir = controlDir
+
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+
+        const stats = await stat(controlDir)
+        expect(stats.mode & 0o777).toBe(constant.sessions.ssh.controlSocketDirMode)
+      } finally {
+        await rm(modeBaseDir, { force: true, recursive: true })
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('omits the control options when the control socket path is a regular file', async () => {
+      const recorder = await installSshArgRecorder()
+      const fileBaseDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-file-'))
+      const blockedFilePath = join(fileBaseDir, 'ssh')
+
+      try {
+        await writeFile(blockedFilePath, 'not a directory', 'utf8')
+        testControlSocketDir = blockedFilePath
+
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        const args = invocationGroups[0] ?? []
+        expect(args).toContain('ServerAliveInterval=15')
+        expect(args).toContain('ServerAliveCountMax=3')
+        expect(
+          args.filter((arg) => {
+            return arg.startsWith('Control')
+          }),
+        ).toEqual([])
+      } finally {
+        await rm(fileBaseDir, { force: true, recursive: true })
+        await recorder.restoreEnvironment()
+      }
+    })
+
+    it('passes no control options on the windows platform while keeping the keep-alive options', async () => {
+      const recorder = await installSshArgRecorder()
+      const resolvePlatformSpy = vi.spyOn(osUtil, 'resolvePlatform').mockReturnValue(OS.WINDOWS)
+
+      try {
+        const service = new TempControlSocketDirSessionsSshService()
+        await service.testHost({ url: 'ssh://box' })
+        await service.closeControlMasters()
+
+        const invocationGroups = await resolveSshInvocationGroups({ dumpPath: recorder.dumpPath })
+        expect(invocationGroups).toHaveLength(1)
+
+        const args = invocationGroups[0] ?? []
+        expect(args).toContain('ServerAliveInterval=15')
+        expect(args).toContain('ServerAliveCountMax=3')
+        expect(
+          args.filter((arg) => {
+            return arg.startsWith('Control')
+          }),
+        ).toEqual([])
+      } finally {
+        resolvePlatformSpy.mockRestore()
+        await recorder.restoreEnvironment()
+      }
+    })
+  },
+)
+
+describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
   '_SessionsSshService interruptSession [contract supplement]',
   () => {
     it('runs the remote interrupt command for the session on the host', async () => {
       const shim = await installSshShims()
 
       try {
-        const service = new _SessionsSshService()
+        const service = new TempControlSocketDirSessionsSshService()
 
         await expect(
           service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote' }),
@@ -315,7 +664,7 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
 
       try {
         shim.setInterruptFailure()
-        const service = new _SessionsSshService()
+        const service = new TempControlSocketDirSessionsSshService()
 
         await expect(service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote' })).rejects.toThrow(
           interruptFailureMessage,
@@ -329,7 +678,7 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
       const shim = await installSshShims()
 
       try {
-        const service = new _SessionsSshService()
+        const service = new TempControlSocketDirSessionsSshService()
 
         await expect(
           service.interruptSession({ host: sshHostFixture, sessionId: 'ses_op_remote"; exit 1; echo "' }),
@@ -343,7 +692,7 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
       const shim = await installSshShims()
 
       try {
-        const service = new _SessionsSshService()
+        const service = new TempControlSocketDirSessionsSshService()
 
         await expect(
           service.interruptSession({ host: { ...sshHostFixture, url: '@box' }, sessionId: 'ses_op_remote' }),

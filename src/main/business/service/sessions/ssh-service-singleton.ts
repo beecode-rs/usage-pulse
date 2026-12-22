@@ -1,11 +1,17 @@
 import { singletonPattern } from '@beecode/msh-util'
+import { app } from 'electron'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 import { SessionsClaudeSubagentParserService } from '#src/main/business/service/sessions/claude-subagent-parser-service'
 import { SessionsOpenCodeParserService } from '#src/main/business/service/sessions/opencode-parser-service'
 import { SessionsParserService } from '#src/main/business/service/sessions/parser-service'
 import { constant } from '#src/main/util/constant'
+import { osUtil } from '#src/main/util/os-util'
+import { OS } from '#src/shared/business/enum/os-enum'
 import { type SessionInfo, type SessionSnapshot, type UnreachableHost } from '#src/shared/business/model/session-model'
 import { type SshHostConfig } from '#src/shared/business/model/settings-model'
 import { errorUtil } from '#src/shared/util/error-util'
@@ -37,6 +43,8 @@ type SshHostCacheEntry = {
 
 export class _SessionsSshService {
   protected readonly _cacheById = new Map<string, SshHostCacheEntry>()
+
+  protected readonly _destinationByControlSocketPath = new Map<string, string>()
 
   protected readonly _inFlightById = new Map<string, Promise<SshHostFetchResult>>()
 
@@ -91,6 +99,18 @@ export class _SessionsSshService {
       }),
       unreachableHosts,
     }
+  }
+
+  async closeControlMasters(): Promise<void> {
+    await Promise.all(
+      [...this._destinationByControlSocketPath.entries()].map(([controlSocketPath, destination]) => {
+        return this._exitControlMaster({ controlSocketPath, destination }).catch(() => {
+          return undefined
+        })
+      }),
+    )
+
+    this._destinationByControlSocketPath.clear()
   }
 
   execCommand(params: { command: string; target: SshTarget; timeoutMs: number }): Promise<string> {
@@ -292,12 +312,21 @@ export class _SessionsSshService {
 
   protected async _execSshCommand(params: { command: string; target: SshTarget; timeoutMs: number }): Promise<string> {
     const { command, target, timeoutMs } = params
-    const { stdout } = await execFileAsync('ssh', this._buildSshArgs({ command, target }), {
+    const args = await this._buildSshArgs({ command, target })
+    const { stdout } = await execFileAsync('ssh', args, {
       maxBuffer: constant.sessions.ssh.maxBufferBytes,
       timeout: timeoutMs,
     })
 
     return stdout
+  }
+
+  protected async _exitControlMaster(params: { controlSocketPath: string; destination: string }): Promise<void> {
+    const { controlSocketPath, destination } = params
+
+    await execFileAsync('ssh', ['-O', 'exit', '-o', `ControlPath=${controlSocketPath}`, destination], {
+      timeout: constant.sessions.ssh.controlExitTimeoutMs,
+    })
   }
 
   protected _resolveInterruptCommand(params: { sessionId: string }): string {
@@ -329,7 +358,7 @@ export class _SessionsSshService {
     return errorMessages.join('; ')
   }
 
-  protected _buildSshArgs(params: { command: string; target: SshTarget }): string[] {
+  protected async _buildSshArgs(params: { command: string; target: SshTarget }): Promise<string[]> {
     const { command, target } = params
     const args = [
       '-o',
@@ -340,7 +369,23 @@ export class _SessionsSshService {
       'StrictHostKeyChecking=accept-new',
       '-o',
       'LogLevel=ERROR',
+      '-o',
+      `ServerAliveInterval=${String(constant.sessions.ssh.serverAliveIntervalMs / 1000)}`,
+      '-o',
+      `ServerAliveCountMax=${String(constant.sessions.ssh.serverAliveCountMax)}`,
     ]
+    const controlSocketPath = await this._resolveControlSocketPath({ target })
+
+    if (controlSocketPath !== undefined) {
+      args.push(
+        '-o',
+        'ControlMaster=auto',
+        '-o',
+        `ControlPath=${controlSocketPath}`,
+        '-o',
+        `ControlPersist=${String(constant.sessions.ssh.controlPersistMs / 1000)}`,
+      )
+    }
 
     if (target.port !== undefined) {
       args.push('-p', String(target.port))
@@ -353,6 +398,69 @@ export class _SessionsSshService {
     args.push(target.destination, command)
 
     return args
+  }
+
+  protected async _resolveControlSocketPath(params: { target: SshTarget }): Promise<string | undefined> {
+    const { target } = params
+
+    if (osUtil.resolvePlatform() === OS.WINDOWS) {
+      return undefined
+    }
+
+    const controlSocketDir = await this._ensureControlSocketDir()
+
+    if (controlSocketDir === undefined) {
+      return undefined
+    }
+
+    const controlSocketPath = join(controlSocketDir, this._resolveControlSocketFileName({ target }))
+
+    if (!this._isControlSocketPathWithinLimit({ controlSocketPath })) {
+      return undefined
+    }
+
+    this._storeControlSocketDestination({ controlSocketPath, destination: target.destination })
+
+    return controlSocketPath
+  }
+
+  protected _storeControlSocketDestination(params: { controlSocketPath: string; destination: string }): void {
+    const { controlSocketPath, destination } = params
+
+    this._destinationByControlSocketPath.set(controlSocketPath, destination)
+  }
+
+  protected _isControlSocketPathWithinLimit(params: { controlSocketPath: string }): boolean {
+    const { controlSocketPath } = params
+    const limitBytes = constant.sessions.ssh.controlSocketPathLimitBytesByOs[osUtil.resolvePlatform()]
+
+    return Buffer.byteLength(controlSocketPath, 'utf8') < limitBytes
+  }
+
+  protected async _ensureControlSocketDir(): Promise<string | undefined> {
+    const controlSocketDir = this._resolveControlSocketDir()
+
+    try {
+      await mkdir(controlSocketDir, { mode: constant.sessions.ssh.controlSocketDirMode, recursive: true })
+
+      return controlSocketDir
+    } catch {
+      return undefined
+    }
+  }
+
+  protected _resolveControlSocketDir(): string {
+    return join(app.getPath('userData'), constant.sessions.ssh.controlSocketDirName)
+  }
+
+  protected _resolveControlSocketFileName(params: { target: SshTarget }): string {
+    const { target } = params
+    const hashSource = `${target.user ?? ''}@${target.destination}:${String(
+      target.port ?? constant.sessions.ssh.defaultPort,
+    )}`
+    const hash = createHash('sha256').update(hashSource).digest('hex')
+
+    return `${constant.sessions.ssh.controlSocketPrefix}${hash.slice(0, constant.sessions.ssh.controlSocketHashLength)}`
   }
 
   protected _parseHostUrl(params: { url: string }): SshTarget | undefined {

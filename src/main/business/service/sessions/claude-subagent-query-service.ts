@@ -6,20 +6,11 @@ import {
   type ClaudeSessionSubagentsRaw,
   type ClaudeSubagentMetaRaw,
 } from '#src/main/business/service/sessions/claude-subagent-parser-service'
+import { JsonlTailReaderService } from '#src/main/lib/jsonl-tail-reader/service'
 import { constant } from '#src/main/util/constant'
 import { objectUtil } from '#src/main/util/object-util'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
-
-type ParentEventsCacheEntry = {
-  mtimeMs: number
-  parentEventLines: string[]
-}
-
-type SessionProjectPaths = {
-  subagentsDirPath: string | undefined
-  transcriptFilePath: string | undefined
-}
 
 type JsonlSummary = {
   fallbackModel: string
@@ -27,9 +18,35 @@ type JsonlSummary = {
   lastTimestampMs: number | undefined
 }
 
+type JsonlSummaryCacheEntry = {
+  jsonlSummary: JsonlSummary
+  mtimeMs: number
+  size: number
+}
+
+type MetaTextCacheEntry = {
+  mtimeMs: number
+  size: number
+  text: string
+}
+
+type ParentEventsCacheEntry = {
+  parentEventLines: string[]
+  trackedToolUseIds: Set<string>
+}
+
+type SessionProjectPaths = {
+  subagentsDirPath: string | undefined
+  transcriptFilePath: string | undefined
+}
+
 export class SessionsClaudeSubagentQueryService {
   protected readonly _homeDir: string
+  protected readonly _jsonlSummaryCacheByPath = new Map<string, JsonlSummaryCacheEntry>()
+  protected readonly _metaTextCacheByPath = new Map<string, MetaTextCacheEntry>()
   protected readonly _parentEventsCacheByPath = new Map<string, ParentEventsCacheEntry>()
+  protected readonly _projectDirCacheByKey = new Map<string, string>()
+  protected readonly _tailReaderService = new JsonlTailReaderService()
 
   constructor(params: { homeDir?: string } = { homeDir: homedir() }) {
     const { homeDir } = params
@@ -94,6 +111,26 @@ export class SessionsClaudeSubagentQueryService {
     sessionId: string
   }): Promise<SessionProjectPaths> {
     const { cwd, sessionId } = params
+    const cacheKey = this._buildSessionProjectPathsCacheKey({ cwd, sessionId })
+    const cachedProjectDir = this._projectDirCacheByKey.get(cacheKey)
+
+    if (cachedProjectDir !== undefined) {
+      return await this._probeProjectDir({ projectDir: cachedProjectDir, sessionId })
+    }
+
+    const projectDir = await this._findSessionProjectDir({ cwd, sessionId })
+
+    if (projectDir === undefined) {
+      return { subagentsDirPath: undefined, transcriptFilePath: undefined }
+    }
+
+    this._storeProjectDirCacheEntry({ cacheKey, projectDir })
+
+    return await this._probeProjectDir({ projectDir, sessionId })
+  }
+
+  protected async _findSessionProjectDir(params: { cwd: string; sessionId: string }): Promise<string | undefined> {
+    const { cwd, sessionId } = params
     const projectsRootDir = join(this._homeDir, '.claude', 'projects')
 
     if (cwd !== '') {
@@ -101,39 +138,56 @@ export class SessionsClaudeSubagentQueryService {
       const directPaths = await this._probeProjectDir({ projectDir: directProjectDir, sessionId })
 
       if (directPaths.subagentsDirPath !== undefined || directPaths.transcriptFilePath !== undefined) {
-        return directPaths
+        return directProjectDir
       }
     }
 
-    return await this._scanProjectsForSession({ projectsRootDir, sessionId })
+    return await this._scanProjectsForSessionDir({ projectsRootDir, sessionId })
+  }
+
+  protected _buildSessionProjectPathsCacheKey(params: { cwd: string; sessionId: string }): string {
+    const { cwd, sessionId } = params
+
+    return JSON.stringify([sessionId, cwd])
+  }
+
+  protected _storeProjectDirCacheEntry(params: { cacheKey: string; projectDir: string }): void {
+    const { cacheKey, projectDir } = params
+
+    if (this._projectDirCacheByKey.size >= constant.sessions.claudeSubagents.cacheEntryLimit) {
+      this._projectDirCacheByKey.clear()
+    }
+
+    this._projectDirCacheByKey.set(cacheKey, projectDir)
   }
 
   protected _sanitizeProjectDirName(cwd: string): string {
     return cwd.replace(constant.sessions.claudeSubagents.projectDirSanitizeRegex, '-')
   }
 
-  protected async _scanProjectsForSession(params: {
+  protected async _scanProjectsForSessionDir(params: {
     projectsRootDir: string
     sessionId: string
-  }): Promise<SessionProjectPaths> {
+  }): Promise<string | undefined> {
     const { projectsRootDir, sessionId } = params
     const dirNames = await readdir(projectsRootDir).catch(() => {
       return [] as string[]
     })
-    const candidates = await Promise.all(
-      dirNames.map((dirName) => {
-        return this._probeProjectDir({ projectDir: join(projectsRootDir, dirName), sessionId })
+    const projectDirs = await Promise.all(
+      dirNames.map(async (dirName): Promise<string | undefined> => {
+        const projectDir = join(projectsRootDir, dirName)
+        const projectPaths = await this._probeProjectDir({ projectDir, sessionId })
+
+        return this._resolvePathIfTrue({
+          isValid: projectPaths.subagentsDirPath !== undefined || projectPaths.transcriptFilePath !== undefined,
+          path: projectDir,
+        })
       }),
     )
-    const matched = candidates.find((candidate) => {
-      return candidate.subagentsDirPath !== undefined || candidate.transcriptFilePath !== undefined
+
+    return projectDirs.find((projectDir) => {
+      return projectDir !== undefined
     })
-
-    if (matched === undefined) {
-      return { subagentsDirPath: undefined, transcriptFilePath: undefined }
-    }
-
-    return matched
   }
 
   protected async _probeProjectDir(params: { projectDir: string; sessionId: string }): Promise<SessionProjectPaths> {
@@ -218,9 +272,9 @@ export class SessionsClaudeSubagentQueryService {
     const jsonlFilePath = join(subagentsDirPath, `agent-${agentId}.jsonl`)
 
     try {
-      const [metaJson, metaStat, jsonlSummary] = await Promise.all([
-        readFile(metaFilePath, 'utf8'),
-        stat(metaFilePath),
+      const metaStat = await stat(metaFilePath)
+      const [metaJson, jsonlSummary] = await Promise.all([
+        this._readMetaFileText({ filePath: metaFilePath, fileStat: metaStat }),
         this._readJsonlSummary({ jsonlFilePath }),
       ])
 
@@ -236,31 +290,54 @@ export class SessionsClaudeSubagentQueryService {
     }
   }
 
+  protected async _readMetaFileText(params: {
+    fileStat: { mtimeMs: number; size: number }
+    filePath: string
+  }): Promise<string> {
+    const { fileStat, filePath } = params
+    const cachedEntry = this._metaTextCacheByPath.get(filePath)
+
+    if (cachedEntry?.mtimeMs === fileStat.mtimeMs && cachedEntry.size === fileStat.size) {
+      return cachedEntry.text
+    }
+
+    const text = await readFile(filePath, 'utf8')
+
+    this._storeMetaTextCacheEntry({ filePath, fileStat, text })
+
+    return text
+  }
+
+  protected _storeMetaTextCacheEntry(params: {
+    fileStat: { mtimeMs: number; size: number }
+    filePath: string
+    text: string
+  }): void {
+    const { fileStat, filePath, text } = params
+
+    if (this._metaTextCacheByPath.size >= constant.sessions.claudeSubagents.cacheEntryLimit) {
+      this._metaTextCacheByPath.clear()
+    }
+
+    this._metaTextCacheByPath.set(filePath, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, text })
+  }
+
   protected async _readJsonlSummary(params: { jsonlFilePath: string }): Promise<JsonlSummary> {
     const { jsonlFilePath } = params
 
     try {
       const fileStat = await stat(jsonlFilePath)
-      const fallbackStartMs = this._resolveStatStartMs(fileStat)
+      const cachedEntry = this._jsonlSummaryCacheByPath.get(jsonlFilePath)
 
-      if (fileStat.size === 0) {
-        return {
-          fallbackModel: '',
-          firstTimestampMs: fallbackStartMs,
-          lastTimestampMs: fileStat.mtimeMs,
-        }
+      if (cachedEntry?.mtimeMs === fileStat.mtimeMs && cachedEntry.size === fileStat.size) {
+        return cachedEntry.jsonlSummary
       }
 
-      const { headText, tailText } = await this._readHeadAndTailText({ filePath: jsonlFilePath, size: fileStat.size })
-      const firstTimestampMs = this._extractFirstTimestampMs(headText) ?? fallbackStartMs
-      const lastTimestampMs = this._extractLastTimestampMs(tailText) ?? fileStat.mtimeMs
-      const fallbackModel = this._extractLastModel(tailText)
+      const jsonlSummary = await this._buildJsonlSummary({ fileStat, jsonlFilePath })
 
-      return {
-        fallbackModel,
-        firstTimestampMs,
-        lastTimestampMs,
-      }
+      this._storeJsonlSummaryCacheEntry({ fileStat, jsonlFilePath, jsonlSummary })
+
+      return jsonlSummary
     } catch {
       return {
         fallbackModel: '',
@@ -268,6 +345,51 @@ export class SessionsClaudeSubagentQueryService {
         lastTimestampMs: undefined,
       }
     }
+  }
+
+  protected async _buildJsonlSummary(params: {
+    fileStat: { birthtimeMs: number; mtimeMs: number; size: number }
+    jsonlFilePath: string
+  }): Promise<JsonlSummary> {
+    const { fileStat, jsonlFilePath } = params
+    const fallbackStartMs = this._resolveStatStartMs(fileStat)
+
+    if (fileStat.size === 0) {
+      return {
+        fallbackModel: '',
+        firstTimestampMs: fallbackStartMs,
+        lastTimestampMs: fileStat.mtimeMs,
+      }
+    }
+
+    const { headText, tailText } = await this._readHeadAndTailText({ filePath: jsonlFilePath, size: fileStat.size })
+    const firstTimestampMs = this._extractFirstTimestampMs(headText) ?? fallbackStartMs
+    const lastTimestampMs = this._extractLastTimestampMs(tailText) ?? fileStat.mtimeMs
+    const fallbackModel = this._extractLastModel(tailText)
+
+    return {
+      fallbackModel,
+      firstTimestampMs,
+      lastTimestampMs,
+    }
+  }
+
+  protected _storeJsonlSummaryCacheEntry(params: {
+    fileStat: { mtimeMs: number; size: number }
+    jsonlFilePath: string
+    jsonlSummary: JsonlSummary
+  }): void {
+    const { fileStat, jsonlFilePath, jsonlSummary } = params
+
+    if (this._jsonlSummaryCacheByPath.size >= constant.sessions.claudeSubagents.cacheEntryLimit) {
+      this._jsonlSummaryCacheByPath.clear()
+    }
+
+    this._jsonlSummaryCacheByPath.set(jsonlFilePath, {
+      jsonlSummary,
+      mtimeMs: fileStat.mtimeMs,
+      size: fileStat.size,
+    })
   }
 
   protected async _readHeadAndTailText(params: {
@@ -345,43 +467,84 @@ export class SessionsClaudeSubagentQueryService {
     }
 
     try {
-      const fileStat = await stat(transcriptFilePath)
-      const cached = this._parentEventsCacheByPath.get(transcriptFilePath)
-
-      if (cached?.mtimeMs === fileStat.mtimeMs) {
-        return cached.parentEventLines
-      }
-
-      const content = await readFile(transcriptFilePath, 'utf8')
-      const parentEventLines = this._filterParentEventLines({ content })
-
-      this._storeParentEventsCache({
+      const cachedEntry = this._parentEventsCacheByPath.get(transcriptFilePath)
+      const { appendedLines, isReset } = await this._tailReaderService.readAppendedLines({
         filePath: transcriptFilePath,
-        mtimeMs: fileStat.mtimeMs,
-        parentEventLines,
+        isResetRequested: cachedEntry === undefined,
       })
 
-      return parentEventLines
+      if (cachedEntry === undefined) {
+        return this._resolveParentEventLinesFromAppendedLines({
+          appendedLines,
+          filePath: transcriptFilePath,
+          startEntry: this._createParentEventsEntry(),
+        })
+      }
+
+      if (!isReset && appendedLines.length === 0) {
+        return cachedEntry.parentEventLines
+      }
+
+      return this._resolveParentEventLinesFromAppendedLines({
+        appendedLines,
+        filePath: transcriptFilePath,
+        startEntry: this._resolveParentEventsEntry({ cachedEntry, isReset }),
+      })
     } catch {
       return []
     }
   }
 
-  protected _filterParentEventLines(params: { content: string }): string[] {
-    const { content } = params
-    const nonEmptyLines = content
-      .split('\n')
-      .map((line) => {
-        return line.trim()
-      })
-      .filter((line) => {
-        return line !== ''
-      })
-    const trackedToolUseIds = this._collectSubagentToolUseIds({ lines: nonEmptyLines })
+  protected _resolveParentEventLinesFromAppendedLines(params: {
+    appendedLines: string[]
+    filePath: string
+    startEntry: ParentEventsCacheEntry
+  }): string[] {
+    const { appendedLines, filePath, startEntry } = params
+    const nextEntry = appendedLines.reduce<ParentEventsCacheEntry>((entry, rawLine) => {
+      return this._applyParentEventLine({ entry, rawLine })
+    }, startEntry)
 
-    return nonEmptyLines.filter((line) => {
-      return this._isRelevantParentEventLine({ line, trackedToolUseIds })
-    })
+    this._storeParentEventsCache({ entry: nextEntry, filePath })
+
+    return nextEntry.parentEventLines
+  }
+
+  protected _resolveParentEventsEntry(params: {
+    cachedEntry: ParentEventsCacheEntry
+    isReset: boolean
+  }): ParentEventsCacheEntry {
+    const { cachedEntry, isReset } = params
+
+    if (isReset) {
+      return this._createParentEventsEntry()
+    }
+
+    return cachedEntry
+  }
+
+  protected _createParentEventsEntry(): ParentEventsCacheEntry {
+    return { parentEventLines: [], trackedToolUseIds: new Set<string>() }
+  }
+
+  protected _applyParentEventLine(params: { entry: ParentEventsCacheEntry; rawLine: string }): ParentEventsCacheEntry {
+    const { entry, rawLine } = params
+    const line = rawLine.trim()
+
+    if (line === '') {
+      return entry
+    }
+
+    const trackedToolUseIds = new Set([
+      ...entry.trackedToolUseIds,
+      ...this._collectSubagentToolUseIds({ lines: [line] }),
+    ])
+
+    if (!this._isRelevantParentEventLine({ line, trackedToolUseIds })) {
+      return { parentEventLines: entry.parentEventLines, trackedToolUseIds }
+    }
+
+    return { parentEventLines: [...entry.parentEventLines, line], trackedToolUseIds }
   }
 
   protected _collectSubagentToolUseIds(params: { lines: string[] }): Set<string> {
@@ -463,13 +626,13 @@ export class SessionsClaudeSubagentQueryService {
     }
   }
 
-  protected _storeParentEventsCache(params: { filePath: string; mtimeMs: number; parentEventLines: string[] }): void {
-    const { filePath, mtimeMs, parentEventLines } = params
+  protected _storeParentEventsCache(params: { entry: ParentEventsCacheEntry; filePath: string }): void {
+    const { entry, filePath } = params
 
     if (this._parentEventsCacheByPath.size >= constant.sessions.claudeSubagents.cacheEntryLimit) {
       this._parentEventsCacheByPath.clear()
     }
 
-    this._parentEventsCacheByPath.set(filePath, { mtimeMs, parentEventLines })
+    this._parentEventsCacheByPath.set(filePath, entry)
   }
 }

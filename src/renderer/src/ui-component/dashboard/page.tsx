@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useState } from 'react'
 
 import { AppViewIdMapper } from '#src/renderer/src/business/enum/app-view-id-mapper-enum'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
@@ -41,7 +41,7 @@ export const DashboardPage = (props: {
   const [focusErrorMessage, setFocusErrorMessage] = useState('')
   const [sessionsErrorMessage, setSessionsErrorMessage] = useState('')
 
-  const storeSnapshot = (nextSnapshot: SessionSnapshot): void => {
+  const storeSnapshot = useCallback((nextSnapshot: SessionSnapshot): void => {
     setSessionSnapshot(nextSnapshot)
     setExpandedSubagentSessionKeys((previousKeys) => {
       return sessionPresentationService.resolveRetainedSubagentKeys({
@@ -49,7 +49,7 @@ export const DashboardPage = (props: {
         snapshot: nextSnapshot,
       })
     })
-  }
+  }, [])
 
   const loadUsageSnapshot = async (): Promise<void> => {
     try {
@@ -105,53 +105,79 @@ export const DashboardPage = (props: {
     }
   }
 
-  const handleToggleSubagents = (params: { key: string }): void => {
-    const { key } = params
-
-    setExpandedSubagentSessionKeys((previous) => {
-      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
-    })
-  }
-
-  const focusSession = async (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
-    const { cwd, hostId, name, pid } = params
-    try {
-      await sessionsClientService.focusSession({ cwd, hostId, name, pid })
-
-      setFocusErrorMessage('')
-    } catch (error) {
-      setFocusErrorMessage(errorUtil.resolveMessage(error))
-    }
-  }
-
-  const refreshSession = async (params: { session: SessionInfo }): Promise<void> => {
-    const { session } = params
+  const handleToggleSubagents = useCallback((session: SessionInfo): void => {
     const sessionKey = sessionPresentationService.resolveSessionKey({ session })
 
-    setRefreshingSessionKeys((currentKeys) => {
-      return [...currentKeys, sessionKey]
+    setExpandedSubagentSessionKeys((previousKeys) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key: sessionKey, keys: previousKeys })
     })
+  }, [])
 
-    try {
-      await new SessionRefreshService().refreshSession({
-        nowMs: Date.now(),
-        onSnapshot: storeSnapshot,
-        onStuckSession: (nextStuckSession) => {
-          setStopErrorMessage('')
-          setStuckSession(nextStuckSession)
-        },
-        session,
-      })
-    } catch (error) {
-      setSessionsErrorMessage(errorUtil.resolveMessage(error))
-    } finally {
+  const focusSession = useCallback(
+    async (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
+      const { cwd, hostId, name, pid } = params
+      try {
+        await sessionsClientService.focusSession({ cwd, hostId, name, pid })
+
+        setFocusErrorMessage('')
+      } catch (error) {
+        setFocusErrorMessage(errorUtil.resolveMessage(error))
+      }
+    },
+    [],
+  )
+
+  const refreshSession = useCallback(
+    async (params: { session: SessionInfo }): Promise<void> => {
+      const { session } = params
+      const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
       setRefreshingSessionKeys((currentKeys) => {
-        return currentKeys.filter((currentKey) => {
-          return currentKey !== sessionKey
-        })
+        return [...currentKeys, sessionKey]
       })
-    }
-  }
+
+      try {
+        await new SessionRefreshService().refreshSession({
+          nowMs: Date.now(),
+          onSnapshot: storeSnapshot,
+          onStuckSession: (nextStuckSession) => {
+            setStopErrorMessage('')
+            setStuckSession(nextStuckSession)
+          },
+          session,
+        })
+      } catch (error) {
+        setSessionsErrorMessage(errorUtil.resolveMessage(error))
+      } finally {
+        setRefreshingSessionKeys((currentKeys) => {
+          return currentKeys.filter((currentKey) => {
+            return currentKey !== sessionKey
+          })
+        })
+      }
+    },
+    [storeSnapshot],
+  )
+
+  const handleFocusSession = useCallback(
+    (session: SessionInfo): void => {
+      const { cwd, hostId, name, pid } = session
+
+      if (pid === undefined && hostId === undefined && cwd === '') {
+        return
+      }
+
+      void focusSession({ cwd, hostId, name, pid })
+    },
+    [focusSession],
+  )
+
+  const handleRefreshSession = useCallback(
+    (session: SessionInfo): void => {
+      void refreshSession({ session })
+    },
+    [refreshSession],
+  )
 
   const stopStuckSession = async (): Promise<void> => {
     if (stuckSession === undefined) {
@@ -281,19 +307,9 @@ export const DashboardPage = (props: {
               isRefreshing={refreshingSessionKeys.includes(sessionKey)}
               isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
               key={sessionKey}
-              onFocus={() => {
-                if (session.pid === undefined && session.hostId === undefined && session.cwd === '') {
-                  return
-                }
-
-                void focusSession({ cwd: session.cwd, hostId: session.hostId, name: session.name, pid: session.pid })
-              }}
-              onRefresh={() => {
-                void refreshSession({ session })
-              }}
-              onToggleSubagents={() => {
-                handleToggleSubagents({ key: sessionKey })
-              }}
+              onFocus={handleFocusSession}
+              onRefresh={handleRefreshSession}
+              onToggleSubagents={handleToggleSubagents}
               pulseMs={pulseMs}
               session={session}
             />
@@ -312,10 +328,6 @@ export const DashboardPage = (props: {
       {stuckSession !== undefined && (
         <SessionsStuckSessionDialog
           errorMessage={stopErrorMessage}
-          inactivityLabel={sessionPresentationService.resolveInactivityLabel({
-            nowMs: Date.now(),
-            session: stuckSession,
-          })}
           isStopping={isStoppingSession}
           onCancel={() => {
             setStuckSession(undefined)

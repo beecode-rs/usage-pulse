@@ -1,5 +1,5 @@
 import { typeUtil } from '@beecode/msh-util'
-import { type ReactElement, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useState } from 'react'
 
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { SessionRefreshService } from '#src/renderer/src/business/service/session-refresh-service'
@@ -18,7 +18,6 @@ import { SessionsSshHostsDialog } from '#src/renderer/src/ui-component/sessions/
 import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
 import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
-import { constant } from '#src/renderer/src/util/constant'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo, type SessionSnapshot, type UnreachableHost } from '#src/shared/business/model/session-model'
 import { SettingsModel } from '#src/shared/business/model/settings-model'
@@ -47,17 +46,6 @@ const resolveSubagentsWord = (count: number): string => {
   }
 
   return 'subagents'
-}
-
-const resolveRefreshProgressPercent = (params: {
-  cycleStartedAtMs: number
-  intervalMs: number
-  nowMs: number
-}): number => {
-  const { cycleStartedAtMs, intervalMs, nowMs } = params
-  const elapsedMs = Math.min(intervalMs, Math.max(0, nowMs - cycleStartedAtMs))
-
-  return (elapsedMs / intervalMs) * 100
 }
 
 const resolveDisplayedErrorMessage = (params: {
@@ -139,24 +127,24 @@ export const SessionsPage = (props: {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isStoppingSession, setIsStoppingSession] = useState(false)
   const [refreshingSessionKeys, setRefreshingSessionKeys] = useState<string[]>([])
+  const [sessionsFetchedAt, setSessionsFetchedAt] = useState<number | undefined>(undefined)
+  const [sessionsCycleRefreshIntervalMs, setSessionsCycleRefreshIntervalMs] = useState<number | undefined>(undefined)
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [stopErrorMessage, setStopErrorMessage] = useState('')
   const [stuckSession, setStuckSession] = useState<SessionInfo | undefined>(undefined)
-  const [nowMs, setNowMs] = useState((): number => {
-    return Date.now()
-  })
   const [expandedSessionKeys, setExpandedSessionKeys] = useState<Set<string>>(new Set<string>())
   const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
 
-  const storeSnapshot = (nextSnapshot: SessionSnapshot): void => {
+  const storeSnapshot = useCallback((nextSnapshot: SessionSnapshot): void => {
     setSnapshot(nextSnapshot)
+    setSessionsFetchedAt(nextSnapshot.fetchedAt)
     setExpandedSubagentSessionKeys((previousKeys) => {
       return sessionPresentationService.resolveRetainedSubagentKeys({
         expandedSubagentSessionKeys: previousKeys,
         snapshot: nextSnapshot,
       })
     })
-  }
+  }, [])
 
   const loadSessions = async (): Promise<void> => {
     try {
@@ -208,44 +196,50 @@ export const SessionsPage = (props: {
     }
   }
 
-  const focusSession = async (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
-    const { cwd, hostId, name, pid } = params
+  const focusSession = useCallback(
+    async (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
+      const { cwd, hostId, name, pid } = params
 
-    try {
-      await sessionsClientService.focusSession({ cwd, hostId, name, pid })
-    } catch (error) {
-      setErrorMessage(errorUtil.resolveMessage(error))
-    }
-  }
+      try {
+        await sessionsClientService.focusSession({ cwd, hostId, name, pid })
+      } catch (error) {
+        setErrorMessage(errorUtil.resolveMessage(error))
+      }
+    },
+    [],
+  )
 
-  const refreshSession = async (params: { session: SessionInfo }): Promise<void> => {
-    const { session } = params
-    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+  const refreshSession = useCallback(
+    async (params: { session: SessionInfo }): Promise<void> => {
+      const { session } = params
+      const sessionKey = sessionPresentationService.resolveSessionKey({ session })
 
-    setRefreshingSessionKeys((currentKeys) => {
-      return [...currentKeys, sessionKey]
-    })
-
-    try {
-      await new SessionRefreshService().refreshSession({
-        nowMs: Date.now(),
-        onSnapshot: storeSnapshot,
-        onStuckSession: (nextStuckSession) => {
-          setStopErrorMessage('')
-          setStuckSession(nextStuckSession)
-        },
-        session,
-      })
-    } catch (error) {
-      setErrorMessage(errorUtil.resolveMessage(error))
-    } finally {
       setRefreshingSessionKeys((currentKeys) => {
-        return currentKeys.filter((currentKey) => {
-          return currentKey !== sessionKey
-        })
+        return [...currentKeys, sessionKey]
       })
-    }
-  }
+
+      try {
+        await new SessionRefreshService().refreshSession({
+          nowMs: Date.now(),
+          onSnapshot: storeSnapshot,
+          onStuckSession: (nextStuckSession) => {
+            setStopErrorMessage('')
+            setStuckSession(nextStuckSession)
+          },
+          session,
+        })
+      } catch (error) {
+        setErrorMessage(errorUtil.resolveMessage(error))
+      } finally {
+        setRefreshingSessionKeys((currentKeys) => {
+          return currentKeys.filter((currentKey) => {
+            return currentKey !== sessionKey
+          })
+        })
+      }
+    },
+    [storeSnapshot],
+  )
 
   const stopStuckSession = async (): Promise<void> => {
     if (stuckSession === undefined) {
@@ -265,21 +259,41 @@ export const SessionsPage = (props: {
     }
   }
 
-  const handleToggleSession = (params: { key: string }): void => {
-    const { key } = params
+  const handleFocusSession = useCallback(
+    (session: SessionInfo): void => {
+      const { cwd, hostId, name, pid } = session
 
-    setExpandedSessionKeys((previous) => {
-      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
+      if (pid === undefined && hostId === undefined && cwd === '') {
+        return
+      }
+
+      void focusSession({ cwd, hostId, name, pid })
+    },
+    [focusSession],
+  )
+
+  const handleRefreshSession = useCallback(
+    (session: SessionInfo): void => {
+      void refreshSession({ session })
+    },
+    [refreshSession],
+  )
+
+  const handleToggleSession = useCallback((session: SessionInfo): void => {
+    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
+    setExpandedSessionKeys((previousKeys) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key: sessionKey, keys: previousKeys })
     })
-  }
+  }, [])
 
-  const handleToggleSubagents = (params: { key: string }): void => {
-    const { key } = params
+  const handleToggleSubagents = useCallback((session: SessionInfo): void => {
+    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
 
-    setExpandedSubagentSessionKeys((previous) => {
-      return sessionPresentationService.resolveToggledSessionKey({ key, keys: previous })
+    setExpandedSubagentSessionKeys((previousKeys) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key: sessionKey, keys: previousKeys })
     })
-  }
+  }, [])
 
   const refreshIntervalMs = settings?.sessionsRefreshIntervalMs ?? sharedConstant.sessionsRefreshInterval.defaultMs
   const isAutoRefreshPaused = settings?.isSessionsAutoRefreshPaused ?? false
@@ -302,13 +316,12 @@ export const SessionsPage = (props: {
   }, [])
 
   useEffect(() => {
-    const tickIntervalId = setInterval(() => {
-      setNowMs(Date.now())
-    }, constant.ui.fastNowTickIntervalMs)
-
-    return () => {
-      clearInterval(tickIntervalId)
-    }
+    return sessionsClientService.subscribeToSessionsFetched({
+      onUpdate: (update) => {
+        setSessionsFetchedAt(update.fetchedAt)
+        setSessionsCycleRefreshIntervalMs(update.refreshIntervalMs)
+      },
+    })
   }, [])
 
   const sessions = snapshot?.sessions ?? []
@@ -383,23 +396,10 @@ export const SessionsPage = (props: {
               isRefreshing={refreshingSessionKeys.includes(sessionKey)}
               isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
               key={sessionKey}
-              nowMs={nowMs}
-              onFocus={() => {
-                if (session.pid === undefined && session.hostId === undefined && session.cwd === '') {
-                  return
-                }
-
-                void focusSession({ cwd: session.cwd, hostId: session.hostId, name: session.name, pid: session.pid })
-              }}
-              onRefresh={() => {
-                void refreshSession({ session })
-              }}
-              onToggle={() => {
-                handleToggleSession({ key: sessionKey })
-              }}
-              onToggleSubagents={() => {
-                handleToggleSubagents({ key: sessionKey })
-              }}
+              onFocus={handleFocusSession}
+              onRefresh={handleRefreshSession}
+              onToggle={handleToggleSession}
+              onToggleSubagents={handleToggleSubagents}
               pulseMs={pulseMs}
               session={session}
             />
@@ -431,7 +431,6 @@ export const SessionsPage = (props: {
       {stuckSession !== undefined && (
         <SessionsStuckSessionDialog
           errorMessage={stopErrorMessage}
-          inactivityLabel={sessionPresentationService.resolveInactivityLabel({ nowMs, session: stuckSession })}
           isStopping={isStoppingSession}
           onCancel={() => {
             setStuckSession(undefined)
@@ -442,15 +441,11 @@ export const SessionsPage = (props: {
           session={stuckSession}
         />
       )}
-      {!isAutoRefreshPaused && snapshot !== undefined && (
-        <SessionsRefreshProgressBar
-          percent={resolveRefreshProgressPercent({
-            cycleStartedAtMs: snapshot.fetchedAt,
-            intervalMs: refreshIntervalMs,
-            nowMs,
-          })}
-        />
-      )}
+      <SessionsRefreshProgressBar
+        cycleStartedAtMs={sessionsFetchedAt}
+        isAutoRefreshPaused={isAutoRefreshPaused}
+        refreshIntervalMs={sessionsCycleRefreshIntervalMs ?? refreshIntervalMs}
+      />
     </div>
   )
 }

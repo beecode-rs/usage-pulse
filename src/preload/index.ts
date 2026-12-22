@@ -12,7 +12,12 @@ import {
   type ScheduleTriggerRunLogEntry,
   type SchedulingInfo,
 } from '#src/shared/business/model/schedule-trigger-model'
-import { type SessionSnapshot, type SessionsUpdateListener } from '#src/shared/business/model/session-model'
+import {
+  type SessionSnapshot,
+  type SessionsFetchedUpdate,
+  type SessionsFetchedUpdateListener,
+  type SessionsUpdateListener,
+} from '#src/shared/business/model/session-model'
 import { type SettingsModel } from '#src/shared/business/model/settings-model'
 import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import {
@@ -90,6 +95,18 @@ const usageApi: UsageApiClient = {
 
     return () => {
       ipcRenderer.removeListener(IpcChannelMapper.MOBILE_DEVICES_UPDATE, mobileDevicesUpdateListener)
+    }
+  },
+  onSessionsFetchedUpdate: (params: { onUpdate: SessionsFetchedUpdateListener }): (() => void) => {
+    const { onUpdate } = params
+    const sessionsFetchedUpdateListener = (_event: Electron.IpcRendererEvent, update: SessionsFetchedUpdate): void => {
+      onUpdate(update)
+    }
+
+    ipcRenderer.on(IpcChannelMapper.SESSIONS_FETCHED_UPDATE, sessionsFetchedUpdateListener)
+
+    return () => {
+      ipcRenderer.removeListener(IpcChannelMapper.SESSIONS_FETCHED_UPDATE, sessionsFetchedUpdateListener)
     }
   },
   onSessionsUpdate: (params: { onUpdate: SessionsUpdateListener }): (() => void) => {
@@ -180,6 +197,9 @@ const usageApi: UsageApiClient = {
   },
   setTriggerEnabled: (params: { isEnabled: boolean; triggerId: string }): Promise<SettingsModel> => {
     return ipcRenderer.invoke(IpcChannelMapper.TRIGGER_SET_ENABLED, params)
+  },
+  setWindowRendererVisibility: (params: { isVisible: boolean }): Promise<void> => {
+    return ipcRenderer.invoke(IpcChannelMapper.WINDOW_SET_RENDERER_VISIBILITY, params)
   },
   testRemoteServer: (params: { host: string; port: number; token: string }): Promise<string> => {
     return ipcRenderer.invoke(IpcChannelMapper.REMOTE_SERVER_TEST, params)

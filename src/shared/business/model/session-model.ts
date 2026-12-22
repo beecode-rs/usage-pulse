@@ -56,4 +56,11 @@ export type SessionSnapshot = {
   unreachableHosts: UnreachableHost[]
 }
 
+export type SessionsFetchedUpdate = {
+  fetchedAt: number
+  refreshIntervalMs: number
+}
+
+export type SessionsFetchedUpdateListener = (update: SessionsFetchedUpdate) => void
+
 export type SessionsUpdateListener = (snapshot: SessionSnapshot) => void

@@ -5,6 +5,7 @@ export enum IpcChannelMapper {
   REMOTE_SERVER_TEST = 'remote-server:test',
   SCHEDULING_GET_INFO = 'scheduling:get-info',
   SCHEDULING_SET_ENABLED = 'scheduling:set-enabled',
+  SESSIONS_FETCHED_UPDATE = 'sessions:fetched-update',
   SESSIONS_FOCUS = 'sessions:focus',
   SESSIONS_GET_FOCUS_SUPPORT = 'sessions:get-focus-support',
   SESSIONS_GET_SNAPSHOT = 'sessions:get-snapshot',
@@ -33,4 +34,5 @@ export enum IpcChannelMapper {
   USAGE_SET_TRACKER_PAUSED = 'usage:set-tracker-paused',
   USAGE_TRIGGER_TRACKER = 'usage:trigger-tracker',
   USAGE_UPDATE = 'usage:update',
+  WINDOW_SET_RENDERER_VISIBILITY = 'window:set-renderer-visibility',
 }

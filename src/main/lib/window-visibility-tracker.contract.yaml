@@ -1,0 +1,84 @@
+# Contract for the combined window visibility tracker. The contractor resolves
+# flat callable subjects, so the terms drive the scenario functions in
+# __tests__/_window-visibility-tracker-contract-harness.ts. Each scenario
+# drives one directly constructed tracker through shown, renderer and
+# visibility reports while a subscribed recorder collects the notifications,
+# returning the notification sequence (and the combined state for the initial
+# term).
+subject: windowVisibilityTrackerContractHarness
+module: ./__tests__/_window-visibility-tracker-contract-harness.js
+subjectType: function
+methods:
+  convergeToVisibleNotifications:
+    terms:
+      # Every path back to visible notifies exactly once: both orders of the
+      # restore and the renderer report from the both-hidden state, the
+      # restore alone when only the window was hidden, and the renderer report
+      # alone when only the renderer was hidden.
+      - params: []
+        result:
+          - - true
+          - - true
+          - - true
+          - - true
+  initialState:
+    terms:
+      # The tracker starts not visible although the renderer is assumed
+      # visible: the window has not been shown yet, and no notification fires
+      # for the initial state.
+      - params: []
+        result:
+          isVisible: false
+          notifications: []
+  minimizeRestoreNotifications:
+    terms:
+      # Showing the window notifies visible once, minimising notifies hidden
+      # once, restoring notifies visible once.
+      - params: []
+        result:
+          - true
+          - false
+          - true
+  rendererHiddenThenShownNotifications:
+    terms:
+      # With the window shown, the renderer going hidden (an occluded window
+      # or another Space) notifies hidden once, and the renderer showing
+      # again notifies visible once.
+      - params: []
+        result:
+          - true
+          - false
+          - true
+  repeatedValueNotifications:
+    terms:
+      # Repeating the same shown or renderer value notifies nothing: only the
+      # combined visibility change is reported.
+      - params: []
+        result:
+          - true
+  shownWithRendererVisibleNotifications:
+    terms:
+      # A shown window with the renderer visible becomes visible and notifies
+      # once.
+      - params: []
+        result:
+          - true
+  twoSubscribersNotifications:
+    terms:
+      # Two subscribers both receive every combined visibility change.
+      - params: []
+        result:
+          firstNotifications:
+            - true
+            - false
+          secondNotifications:
+            - true
+            - false
+  unsubscribeStopsNotifications:
+    terms:
+      # Unsubscribing stops the notifications: the hidden change after the
+      # unsubscribe never reaches the recorder.
+      - params: []
+        result:
+          notifications:
+            - true

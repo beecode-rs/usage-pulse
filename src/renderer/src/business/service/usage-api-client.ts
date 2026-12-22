@@ -5,7 +5,11 @@ import type {
   ScheduleTriggerRunLogEntry,
   SchedulingInfo,
 } from '#src/shared/business/model/schedule-trigger-model'
-import type { SessionSnapshot, SessionsUpdateListener } from '#src/shared/business/model/session-model'
+import type {
+  SessionSnapshot,
+  SessionsFetchedUpdateListener,
+  SessionsUpdateListener,
+} from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type {
@@ -35,6 +39,7 @@ export type UsageApiClient = {
   isSessionFocusSupported: () => Promise<boolean>
   listSessions: () => Promise<SessionSnapshot>
   onMobileDevicesUpdate: (params: { onUpdate: MobileDevicesUpdateListener }) => () => void
+  onSessionsFetchedUpdate: (params: { onUpdate: SessionsFetchedUpdateListener }) => () => void
   onSessionsUpdate: (params: { onUpdate: SessionsUpdateListener }) => () => void
   onSettingsUpdate: (params: { onUpdate: SettingsUpdateListener }) => () => void
   onUpdateDownloadStatus: (params: { onUpdate: UpdateDownloadProgressListener }) => () => void
@@ -48,6 +53,7 @@ export type UsageApiClient = {
   setSchedulingEnabled: (params: { isEnabled: boolean }) => Promise<SettingsModel>
   setTriggerEnabled: (params: { isEnabled: boolean; triggerId: string }) => Promise<SettingsModel>
   setTrackerPaused: (params: { isAutoRefreshPaused: boolean; trackerId: string }) => Promise<SettingsModel>
+  setWindowRendererVisibility: (params: { isVisible: boolean }) => Promise<void>
   testRemoteServer: (params: { host: string; port: number; token: string }) => Promise<string>
   testSshHost: (params: { url: string }) => Promise<void>
   triggerTracker: (params: { trackerId: string }) => Promise<TrackerTriggerResult | undefined>

@@ -1,20 +1,24 @@
-import { readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { ClaudeTranscriptParserService } from '#src/main/lib/claude-transcript-parser/service'
+import { JsonlTailReaderService } from '#src/main/lib/jsonl-tail-reader/service'
 import { constant } from '#src/main/util/constant'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { type SessionInfo, type SessionTranscriptStats } from '#src/shared/business/model/session-model'
 
+type TranscriptParseState = ReturnType<ClaudeTranscriptParserService['createParseState']>
+
 type TranscriptCacheEntry = {
-  mtimeMs: number
+  parseState: TranscriptParseState
   transcript: SessionTranscriptStats | undefined
 }
 
 export class SessionTranscriptService {
   protected readonly _cacheByPath = new Map<string, TranscriptCacheEntry>()
   protected readonly _homeDir: string
+  protected readonly _parserService = new ClaudeTranscriptParserService()
+  protected readonly _tailReaderService = new JsonlTailReaderService()
 
   constructor(params: { homeDir: string } = { homeDir: homedir() }) {
     const { homeDir } = params
@@ -53,7 +57,7 @@ export class SessionTranscriptService {
     stats: SessionTranscriptStats
   }): SessionTranscriptStats | undefined {
     const { stats } = params
-    if (new ClaudeTranscriptParserService().hasSignal(stats)) {
+    if (this._parserService.hasSignal(stats)) {
       return stats
     }
 
@@ -79,35 +83,71 @@ export class SessionTranscriptService {
     const filePath = this._resolveTranscriptFilePath({ cwd, sessionId })
 
     try {
-      const fileStat = await stat(filePath)
       const cachedEntry = this._cacheByPath.get(filePath)
+      const { appendedLines, isReset } = await this._tailReaderService.readAppendedLines({
+        filePath,
+        isResetRequested: cachedEntry === undefined,
+      })
 
-      if (cachedEntry?.mtimeMs === fileStat.mtimeMs) {
+      if (cachedEntry === undefined) {
+        return this._resolveTranscriptFromAppendedLines({
+          appendedLines,
+          filePath,
+          startParseState: this._parserService.createParseState(),
+        })
+      }
+
+      if (!isReset && appendedLines.length === 0) {
         return cachedEntry.transcript
       }
 
-      const content = await readFile(filePath, 'utf8')
-      const parsedStats = new ClaudeTranscriptParserService().parseStats({ content })
-      const transcript = this._resolveDisplayableTranscript({ stats: parsedStats })
-
-      this._storeCacheEntry({ filePath, mtimeMs: fileStat.mtimeMs, transcript })
-
-      return transcript
+      return this._resolveTranscriptFromAppendedLines({
+        appendedLines,
+        filePath,
+        startParseState: this._resolveParseState({ cachedEntry, isReset }),
+      })
     } catch {
       return undefined
     }
   }
 
+  protected _resolveTranscriptFromAppendedLines(params: {
+    appendedLines: string[]
+    filePath: string
+    startParseState: TranscriptParseState
+  }): SessionTranscriptStats | undefined {
+    const { appendedLines, filePath, startParseState } = params
+    const parseState = appendedLines.reduce<TranscriptParseState>((state, line) => {
+      return this._parserService.applyLine({ line, state })
+    }, startParseState)
+    const parsedStats = this._parserService.resolveStats({ state: parseState })
+    const transcript = this._resolveDisplayableTranscript({ stats: parsedStats })
+
+    this._storeCacheEntry({ filePath, parseState, transcript })
+
+    return transcript
+  }
+
+  protected _resolveParseState(params: { cachedEntry: TranscriptCacheEntry; isReset: boolean }): TranscriptParseState {
+    const { cachedEntry, isReset } = params
+
+    if (isReset) {
+      return this._parserService.createParseState()
+    }
+
+    return cachedEntry.parseState
+  }
+
   protected _storeCacheEntry(params: {
     filePath: string
-    mtimeMs: number
+    parseState: TranscriptParseState
     transcript: SessionTranscriptStats | undefined
   }): void {
-    const { filePath, mtimeMs, transcript } = params
+    const { filePath, parseState, transcript } = params
     if (this._cacheByPath.size >= constant.sessionTranscript.cacheEntryLimit) {
       this._cacheByPath.clear()
     }
 
-    this._cacheByPath.set(filePath, { mtimeMs, transcript })
+    this._cacheByPath.set(filePath, { parseState, transcript })
   }
 }

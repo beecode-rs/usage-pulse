@@ -2,9 +2,9 @@
 // of the dashboard. The repo has no DOM test environment, so these pin the
 // class list of the box's article element, the only observable behavior of the
 // finished pulse state: the box gains is-finished while its finished pulse
-// window is open and drops it once the window has closed. The box owns its
-// clock (state initialised from Date.now and refreshed by an interval), so the
-// render runs under fake timers with a fixed system time; static rendering
+// window is open and drops it once the window has closed. The box reads the
+// clock through its finished pulse hook (state initialised from Date.now), so
+// the render runs under fake timers with a fixed system time; static rendering
 // never mounts effects, so it is the initial clock value these tests pin. The
 // window math itself is the service logic pinned by the contract in
 // src/renderer/src/business/service/session-finished-pulse-service.contract.yaml.

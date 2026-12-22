@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react'
 
+import { useTickingNowMs } from '#src/renderer/src/business/hook/use-ticking-now-ms'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
+import { constant } from '#src/renderer/src/util/constant'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
 
 const resolveHostLabel = (params: { session: SessionInfo }): string => {
@@ -25,13 +27,14 @@ const resolveConfirmLabel = (params: { isStopping: boolean }): string => {
 
 export const SessionsStuckSessionDialog = (props: {
   errorMessage: string
-  inactivityLabel: string
   isStopping: boolean
   onCancel: () => void
   onConfirm: () => void
   session: SessionInfo
 }): ReactElement => {
-  const { errorMessage, inactivityLabel, isStopping, onCancel, onConfirm, session } = props
+  const { errorMessage, isStopping, onCancel, onConfirm, session } = props
+  const nowMs = useTickingNowMs({ tickIntervalMs: constant.ui.nowTickIntervalMs })
+  const inactivityLabel = sessionPresentationService.resolveInactivityLabel({ nowMs, session })
   const sessionTitle = sessionPresentationService.resolveSessionTitle({ session })
   const statusPresentation = sessionPresentationService.resolveStatusPresentation({ status: session.status })
 

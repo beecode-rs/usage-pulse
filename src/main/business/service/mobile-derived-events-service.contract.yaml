@@ -116,6 +116,64 @@ methods:
             sessionId: s-a
             startedAt: 1726000000000
             status: idle
+  sessionFinishedDeliveriesFromSeededBaseline:
+    terms:
+      # Seeded baseline: start() seeds the previous snapshot from the resolver,
+      # which in production reads the poll service's stored snapshot. The
+      # unchanged poll between the stored snapshot and the emitted one is
+      # suppressed by M1 and never reaches the bus, so the only emitted snapshot
+      # is the changed one, BUSY in the baseline to IDLE now. Exactly one
+      # SESSION_FINISHED is delivered: without the seed the first transition
+      # after a server start would be lost.
+      - params:
+          - baselineSnapshot:
+              fetchedAt: 1726000000000
+              sessions:
+                - cwd: /home/user/proj-a
+                  kind: claude-code
+                  name: session-a
+                  pid: 1234
+                  sessionId: s-a
+                  startedAt: 1726000000000
+                  status: busy
+              unreachableHosts: []
+            snapshots:
+              - fetchedAt: 1726000002000
+                sessions:
+                  - cwd: /home/user/proj-a
+                    kind: claude-code
+                    name: session-a
+                    pid: 1234
+                    sessionId: s-a
+                    startedAt: 1726000000000
+                    status: idle
+                unreachableHosts: []
+        result:
+          - cwd: /home/user/proj-a
+            kind: claude-code
+            name: session-a
+            pid: 1234
+            sessionId: s-a
+            startedAt: 1726000000000
+            status: idle
+      # Control: the same emitted snapshot with an unseeded resolver (no
+      # baseline) detects no transition, so nothing is delivered. This pins the
+      # no-baseline-no-transition rule the seed works around and documents why
+      # the seed exists.
+      - params:
+          - baselineSnapshot: !undefined
+            snapshots:
+              - fetchedAt: 1726000002000
+                sessions:
+                  - cwd: /home/user/proj-a
+                    kind: claude-code
+                    name: session-a
+                    pid: 1234
+                    sessionId: s-a
+                    startedAt: 1726000000000
+                    status: idle
+                unreachableHosts: []
+        result: []
   sessionWaitingDeliveries:
     terms:
       # A session that was BUSY in the previous snapshot and WAITING in the current

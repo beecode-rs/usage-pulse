@@ -1,5 +1,6 @@
-import { type ReactElement, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useState } from 'react'
 
+import { useTickingNowMs } from '#src/renderer/src/business/hook/use-ticking-now-ms'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
 import { TrackerAddTrackerDialog } from '#src/renderer/src/ui-component/tracker/add-tracker-dialog'
 import { TrackerRemoteServerSettingsDialog } from '#src/renderer/src/ui-component/tracker/remote-server-settings-dialog'
@@ -19,15 +20,13 @@ export const UsageDashboard = (): ReactElement => {
   const [snapshot, setSnapshot] = useState<UsageSnapshot | undefined>(undefined)
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [isAddOpen, setIsAddOpen] = useState(false)
-  const [nowMs, setNowMs] = useState((): number => {
-    return Date.now()
-  })
   const [openTrackerId, setOpenTrackerId] = useState<string | undefined>(undefined)
   const [openRemoteServerId, setOpenRemoteServerId] = useState<string | undefined>(undefined)
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
   const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
     Record<string, TrackerTriggerResult | undefined>
   >({})
+  const nowMs = useTickingNowMs({ tickIntervalMs: constant.ui.nowTickIntervalMs })
 
   const loadSettings = async (): Promise<void> => {
     const loadedSettings = await usageClientService.getSettings()
@@ -41,7 +40,7 @@ export const UsageDashboard = (): ReactElement => {
     setSnapshot(currentSnapshot)
   }
 
-  const refreshTracker = async (params: { trackerId: string }): Promise<void> => {
+  const refreshTracker = useCallback(async (params: { trackerId: string }): Promise<void> => {
     const { trackerId } = params
 
     setRefreshingTrackerIds((currentIds) => {
@@ -55,22 +54,22 @@ export const UsageDashboard = (): ReactElement => {
         return currentId !== trackerId
       })
     })
-  }
+  }, [])
 
-  const toggleTrackerAutoRefresh = async (params: {
-    isAutoRefreshPaused: boolean
-    trackerId: string
-  }): Promise<void> => {
-    const { isAutoRefreshPaused, trackerId } = params
-    const nextSettings = await usageClientService.setTrackerPaused({
-      isAutoRefreshPaused: !isAutoRefreshPaused,
-      trackerId,
-    })
+  const toggleTrackerAutoRefresh = useCallback(
+    async (params: { isAutoRefreshPaused: boolean; trackerId: string }): Promise<void> => {
+      const { isAutoRefreshPaused, trackerId } = params
+      const nextSettings = await usageClientService.setTrackerPaused({
+        isAutoRefreshPaused: !isAutoRefreshPaused,
+        trackerId,
+      })
 
-    setSettings(nextSettings)
-  }
+      setSettings(nextSettings)
+    },
+    [],
+  )
 
-  const triggerTracker = async (params: { trackerId: string }): Promise<void> => {
+  const triggerTracker = useCallback(async (params: { trackerId: string }): Promise<void> => {
     const { trackerId } = params
     setTriggerResultByTrackerId((currentResults) => {
       return { ...currentResults, [trackerId]: undefined }
@@ -81,7 +80,44 @@ export const UsageDashboard = (): ReactElement => {
     setTriggerResultByTrackerId((currentResults) => {
       return { ...currentResults, [trackerId]: triggerResult }
     })
-  }
+  }, [])
+
+  const handleOpenProviderSettings = useCallback((params: { remoteServerId?: string; trackerId: string }): void => {
+    const { remoteServerId, trackerId } = params
+
+    if (remoteServerId !== undefined) {
+      setOpenRemoteServerId(remoteServerId)
+
+      return
+    }
+
+    setOpenTrackerId(trackerId)
+  }, [])
+
+  const handleRefreshTracker = useCallback(
+    (params: { trackerId: string }): void => {
+      const { trackerId } = params
+
+      void refreshTracker({ trackerId })
+    },
+    [refreshTracker],
+  )
+
+  const handleToggleAutoRefresh = useCallback(
+    (params: { isAutoRefreshPaused: boolean; trackerId: string }): void => {
+      void toggleTrackerAutoRefresh(params)
+    },
+    [toggleTrackerAutoRefresh],
+  )
+
+  const handleTriggerTracker = useCallback(
+    (params: { trackerId: string }): void => {
+      const { trackerId } = params
+
+      void triggerTracker({ trackerId })
+    },
+    [triggerTracker],
+  )
 
   useEffect(() => {
     const unsubscribe = usageClientService.subscribeToUsageUpdates({
@@ -108,16 +144,6 @@ export const UsageDashboard = (): ReactElement => {
 
     return () => {
       unsubscribe()
-    }
-  }, [])
-
-  useEffect(() => {
-    const intervalId = setInterval(() => {
-      setNowMs(Date.now())
-    }, constant.ui.fastNowTickIntervalMs)
-
-    return () => {
-      clearInterval(intervalId)
     }
   }, [])
 
@@ -158,24 +184,10 @@ export const UsageDashboard = (): ReactElement => {
               isAutoRefreshPaused={isAutoRefreshPaused}
               isTriggering={providerSnapshot.isTriggering ?? false}
               nowMs={nowMs}
-              onOpenSettings={() => {
-                if (providerSnapshot.remoteServerId !== undefined) {
-                  setOpenRemoteServerId(providerSnapshot.remoteServerId)
-
-                  return
-                }
-
-                setOpenTrackerId(providerSnapshot.trackerId)
-              }}
-              onRefresh={() => {
-                void refreshTracker({ trackerId: providerSnapshot.trackerId })
-              }}
-              onToggleAutoRefresh={() => {
-                void toggleTrackerAutoRefresh({ isAutoRefreshPaused, trackerId: providerSnapshot.trackerId })
-              }}
-              onTrigger={() => {
-                void triggerTracker({ trackerId: providerSnapshot.trackerId })
-              }}
+              onOpenSettings={handleOpenProviderSettings}
+              onRefresh={handleRefreshTracker}
+              onToggleAutoRefresh={handleToggleAutoRefresh}
+              onTrigger={handleTriggerTracker}
               providerSnapshot={providerSnapshot}
               refreshIntervalMs={providerSnapshot.refreshIntervalMs}
               trackerConfig={trackerConfig}

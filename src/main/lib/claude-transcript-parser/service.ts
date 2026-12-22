@@ -27,16 +27,8 @@ export class ClaudeTranscriptParserService {
     return aiTitle !== '' || gitBranch !== '' || lastPrompt !== '' || model !== ''
   }
 
-  parseStats(params: { content: string }): SessionTranscriptStats {
-    const { content } = params
-    const state = content.split('\n').reduce<TranscriptParseState>((state, line) => {
-      return this._reduceLineToState(state, line)
-    }, claudeTranscriptParserState.create())
-
-    return claudeTranscriptParserState.resolveStats({ state })
-  }
-
-  protected _reduceLineToState(state: TranscriptParseState, line: string): TranscriptParseState {
+  applyLine(params: { line: string; state: TranscriptParseState }): TranscriptParseState {
+    const { line, state } = params
     const trimmedLine = line.trim()
 
     if (trimmedLine === '') {
@@ -50,6 +42,25 @@ export class ClaudeTranscriptParserService {
     }
 
     return new ClaudeTranscriptParserRecordApplier().applyEntry({ record, state })
+  }
+
+  createParseState(): TranscriptParseState {
+    return claudeTranscriptParserState.create()
+  }
+
+  parseStats(params: { content: string }): SessionTranscriptStats {
+    const { content } = params
+    const state = content.split('\n').reduce<TranscriptParseState>((state, line) => {
+      return this.applyLine({ line, state })
+    }, this.createParseState())
+
+    return this.resolveStats({ state })
+  }
+
+  resolveStats(params: { state: TranscriptParseState }): SessionTranscriptStats {
+    const { state } = params
+
+    return claudeTranscriptParserState.resolveStats({ state })
   }
 
   protected _tryParseEntry(params: { line: string }): Record<string, unknown> | undefined {

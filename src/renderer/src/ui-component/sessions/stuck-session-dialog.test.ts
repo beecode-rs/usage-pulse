@@ -5,17 +5,47 @@
 // the status it still shows, for how long it has been quiet, the enabled
 // Cancel and Stop session buttons at rest, the error line only while an error
 // is present, and both buttons disabled with the confirm button reading
-// "Stopping…" while the stop is in flight.
+// "Stopping…" while the stop is in flight. The dialog owns its clock (state
+// initialised from Date.now and refreshed by an interval) and computes the
+// inactivity label itself, so the render runs under fake timers with a fixed
+// system time and the quiet time comes from the session's last transcript
+// activity; static rendering never mounts effects, so it is the initial clock
+// value these tests pin.
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
+import { type SessionTranscriptStats } from '#src/shared/business/model/session-model'
 
-const createStuckSession = (params: { hostId?: string; hostLabel?: string; status?: SessionStatusMapper } = {}) => {
+const nowMs = 1700000000000
+
+const createTranscriptStats = (params: { lastActivityAt: number }): SessionTranscriptStats => ({
+  aiTitle: '',
+  cacheCreationTokens: 0,
+  cacheReadTokens: 0,
+  gitBranch: '',
+  inputTokens: 0,
+  lastActivityAt: params.lastActivityAt,
+  lastPrompt: '',
+  model: '',
+  outputTokens: 0,
+  thinkingTokens: 0,
+  userTurnsCount: 0,
+  version: '',
+})
+
+const createStuckSession = (
+  params: {
+    hostId?: string
+    hostLabel?: string
+    lastActivityAt?: number
+    status?: SessionStatusMapper
+  } = {},
+) => {
   return {
     cwd: '/repo/usage-pulse',
     hostId: params.hostId,
@@ -26,21 +56,20 @@ const createStuckSession = (params: { hostId?: string; hostLabel?: string; statu
     sessionId: 'ses_d756a814dffeIyptsHzYwcI08H',
     startedAt: 1797621382840,
     status: params.status ?? SessionStatusMapper.WAITING,
+    transcript: createTranscriptStats({ lastActivityAt: params.lastActivityAt ?? nowMs - 2 * 3_600_000 }),
   }
 }
 
 const renderDialog = (params: {
   errorMessage?: string
-  inactivityLabel?: string
   isStopping?: boolean
   session?: ReturnType<typeof createStuckSession>
 }): string => {
-  const { errorMessage = '', inactivityLabel = '2h 0m', isStopping = false, session = createStuckSession() } = params
+  const { errorMessage = '', isStopping = false, session = createStuckSession() } = params
 
   return renderToStaticMarkup(
     createElement(SessionsStuckSessionDialog, {
       errorMessage,
-      inactivityLabel,
       isStopping,
       onCancel: () => undefined,
       onConfirm: () => undefined,
@@ -50,10 +79,22 @@ const renderDialog = (params: {
 }
 
 describe('SessionsStuckSessionDialog', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('names the session, its host, its status and its quiet time', () => {
     const markup = renderDialog({
-      inactivityLabel: '1d 13h',
-      session: createStuckSession({ hostId: 'host-1', hostLabel: 'ssh://box' }),
+      session: createStuckSession({
+        hostId: 'host-1',
+        hostLabel: 'ssh://box',
+        lastActivityAt: nowMs - 37 * 3_600_000,
+      }),
     })
 
     expect(markup).toContain('Stop this session?')

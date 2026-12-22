@@ -4,9 +4,12 @@
 // finished pulse state: an idle card gains is-finished while its finished pulse
 // window is open, drops it at and past the boundary, never gains it without a
 // recorded finish or with the pulse duration off, stays a plain is-busy card
-// and keeps is-remote after is-finished. The window math itself (undefined
-// finishedAtMs, the exact boundary, pulseMs 0) is the service logic pinned by
-// the contract in
+// and keeps is-remote after is-finished. The card reads the clock through its
+// finished pulse hook (state initialised from Date.now), so the render runs
+// under fake timers with a fixed system time; static rendering never mounts
+// effects, so it is the initial clock value these tests pin. The window math
+// itself (undefined finishedAtMs, the exact boundary, pulseMs 0) is the service
+// logic pinned by the contract in
 // src/renderer/src/business/service/session-finished-pulse-service.contract.yaml.
 // The same static render pins the per-session refresh button: every card
 // carries one titled after its session, it is a plain enabled button at rest,
@@ -16,12 +19,14 @@
 
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SessionsSessionCard } from '#src/renderer/src/ui-component/sessions/session-card'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
+
+const nowMs = 60000
 
 const createSession = (params: Partial<SessionInfo> = {}): SessionInfo => ({
   cwd: '/repo/usage-pulse',
@@ -38,11 +43,10 @@ const createSession = (params: Partial<SessionInfo> = {}): SessionInfo => ({
 const renderCard = (params: {
   finishedAtMs?: number
   isRefreshing?: boolean
-  nowMs?: number
   pulseMs?: number
   session?: SessionInfo
 }): string => {
-  const { finishedAtMs, isRefreshing = false, nowMs = 60000, pulseMs = 10000, session = createSession() } = params
+  const { finishedAtMs, isRefreshing = false, pulseMs = 10000, session = createSession() } = params
 
   return renderToStaticMarkup(
     createElement(SessionsSessionCard, {
@@ -50,7 +54,6 @@ const renderCard = (params: {
       isExpanded: false,
       isRefreshing,
       isSubagentsExpanded: false,
-      nowMs,
       onFocus: () => undefined,
       onRefresh: () => undefined,
       onToggle: () => undefined,
@@ -62,21 +65,34 @@ const renderCard = (params: {
 }
 
 describe('SessionsSessionCard', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('carries is-finished alongside is-idle while the finished pulse window is open', () => {
-    const markup = renderCard({ finishedAtMs: 55000 })
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+
+    const markup = renderCard({ finishedAtMs: nowMs - 5000 })
 
     expect(markup).toContain('<article class="session-card is-idle is-finished"')
   })
 
   it('drops is-finished exactly at the pulse boundary', () => {
-    const markup = renderCard({ finishedAtMs: 50000 })
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+
+    const markup = renderCard({ finishedAtMs: nowMs - 10000 })
 
     expect(markup).toContain('<article class="session-card is-idle"')
     expect(markup).not.toContain('is-finished')
   })
 
   it('drops is-finished long after the finished pulse window has closed', () => {
-    const markup = renderCard({ finishedAtMs: 10000 })
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+
+    const markup = renderCard({ finishedAtMs: nowMs - 60000 })
 
     expect(markup).toContain('<article class="session-card is-idle"')
     expect(markup).not.toContain('is-finished')
@@ -90,7 +106,10 @@ describe('SessionsSessionCard', () => {
   })
 
   it('renders no is-finished when the pulse duration is 0', () => {
-    const markup = renderCard({ finishedAtMs: 55000, pulseMs: 0 })
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+
+    const markup = renderCard({ finishedAtMs: nowMs - 5000, pulseMs: 0 })
 
     expect(markup).toContain('<article class="session-card is-idle"')
     expect(markup).not.toContain('is-finished')
@@ -104,8 +123,11 @@ describe('SessionsSessionCard', () => {
   })
 
   it('keeps is-remote after is-finished in the class order', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(nowMs)
+
     const markup = renderCard({
-      finishedAtMs: 55000,
+      finishedAtMs: nowMs - 5000,
       session: createSession({ hostId: 'host-1', hostLabel: 'host one' }),
     })
 

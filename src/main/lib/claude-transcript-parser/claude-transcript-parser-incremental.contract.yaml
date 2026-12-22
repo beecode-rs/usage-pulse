@@ -1,0 +1,154 @@
+# Contract for the incremental parse seam of the Claude transcript parser:
+# createParseState, applyLine and resolveStats. The parse state carries a Set
+# of seen message ids, which a yaml term cannot express, so the terms drive
+# the scenario functions in
+# __tests__/_claude-transcript-parser-incremental-contract-harness.ts: every
+# fold scenario applies the given lines one by one to a state created by
+# createParseState and resolves the stats, and the fold-equality scenario
+# compares that fold against parseStats of the same content.
+subject: claudeTranscriptParserIncrementalContractHarness
+module: ./__tests__/_claude-transcript-parser-incremental-contract-harness.js
+subjectType: function
+methods:
+  applyLinesFromInitialState:
+    terms:
+      # One assistant line applied to a fresh state accumulates its usage,
+      # context size, model and last activity.
+      - params:
+          - lines:
+              - '{"type":"assistant","message":{"id":"msg_a","model":"glm-5.3","usage":{"input_tokens":100,"cache_read_input_tokens":200,"cache_creation_input_tokens":50,"output_tokens":10,"output_tokens_details":{"thinking_tokens":0}}},"timestamp":"2026-08-23T21:53:31.053Z"}'
+        result:
+          aiTitle: ''
+          cacheCreationTokens: 50
+          cacheReadTokens: 200
+          contextSizeTokens: 350
+          gitBranch: ''
+          inputTokens: 100
+          lastActivityAt: 1787522011053
+          lastPrompt: ''
+          model: glm-5.3
+          outputTokens: 10
+          thinkingTokens: 0
+          userTurnsCount: 0
+          version: ''
+      # A line with surrounding whitespace is still parsed: applyLine trims
+      # before deciding whether the line is empty or JSON.
+      - params:
+          - lines:
+              - '  {"type":"ai-title","aiTitle":"Trimmed title"}  '
+        result:
+          aiTitle: Trimmed title
+          cacheCreationTokens: 0
+          cacheReadTokens: 0
+          gitBranch: ''
+          inputTokens: 0
+          lastPrompt: ''
+          model: ''
+          outputTokens: 0
+          thinkingTokens: 0
+          userTurnsCount: 0
+          version: ''
+      # Empty lines and whitespace-only lines are skipped: the stats equal
+      # those of the single signal line alone.
+      - params:
+          - lines:
+              - '{"type":"user","isMeta":false,"gitBranch":"main","version":"2.1.241","timestamp":"2026-08-23T21:48:12.177Z"}'
+              - ''
+              - '   '
+        result:
+          aiTitle: ''
+          cacheCreationTokens: 0
+          cacheReadTokens: 0
+          gitBranch: main
+          inputTokens: 0
+          lastActivityAt: 1787521692177
+          lastPrompt: ''
+          model: ''
+          outputTokens: 0
+          thinkingTokens: 0
+          userTurnsCount: 1
+          version: 2.1.241
+      # An invalid JSON line is skipped the same way.
+      - params:
+          - lines:
+              - '{"type":"user","isMeta":false,"gitBranch":"main","version":"2.1.241","timestamp":"2026-08-23T21:48:12.177Z"}'
+              - not json
+        result:
+          aiTitle: ''
+          cacheCreationTokens: 0
+          cacheReadTokens: 0
+          gitBranch: main
+          inputTokens: 0
+          lastActivityAt: 1787521692177
+          lastPrompt: ''
+          model: ''
+          outputTokens: 0
+          thinkingTokens: 0
+          userTurnsCount: 1
+          version: 2.1.241
+      # Sequential lines fold through the returned state: usage accumulates,
+      # the last prompt wins and the first branch and version win.
+      - params:
+          - lines:
+              - '{"type":"user","isMeta":false,"gitBranch":"main","version":"2.1.241","timestamp":"2026-08-23T21:48:12.177Z"}'
+              - '{"type":"assistant","message":{"id":"msg_a","model":"glm-5.3","usage":{"input_tokens":100,"cache_read_input_tokens":200,"cache_creation_input_tokens":50,"output_tokens":10,"output_tokens_details":{"thinking_tokens":0}}},"timestamp":"2026-08-23T21:53:31.053Z"}'
+              - '{"type":"last-prompt","lastPrompt":"folded prompt"}'
+        result:
+          aiTitle: ''
+          cacheCreationTokens: 50
+          cacheReadTokens: 200
+          contextSizeTokens: 350
+          gitBranch: main
+          inputTokens: 100
+          lastActivityAt: 1787522011053
+          lastPrompt: folded prompt
+          model: glm-5.3
+          outputTokens: 10
+          thinkingTokens: 0
+          userTurnsCount: 1
+          version: 2.1.241
+  createParseStateResolvedStats:
+    terms:
+      # A state created by createParseState resolves to the zero stats: no
+      # usage, no turns, no strings, no last activity.
+      - params: []
+        result:
+          aiTitle: ''
+          cacheCreationTokens: 0
+          cacheReadTokens: 0
+          gitBranch: ''
+          inputTokens: 0
+          lastPrompt: ''
+          model: ''
+          outputTokens: 0
+          thinkingTokens: 0
+          userTurnsCount: 0
+          version: ''
+  foldEqualsParseStats:
+    terms:
+      # parseStats equals the fold of applyLine over content.split('\n') from
+      # createParseState ending in resolveStats, with blank lines and invalid
+      # JSON in the mix.
+      - params:
+          - content: |
+              {"type":"user","isMeta":false,"gitBranch":"main","version":"2.1.241","timestamp":"2026-08-23T21:48:12.177Z"}
+
+              not json
+              {"type":"assistant","message":{"id":"msg_a","model":"glm-5.3","usage":{"input_tokens":100,"output_tokens":5}},"timestamp":"2026-08-23T21:53:31.053Z"}
+              {"type":"last-prompt","lastPrompt":"folded prompt"}
+        result:
+          isFoldEqual: true
+          parsedStats:
+            aiTitle: ''
+            cacheCreationTokens: 0
+            cacheReadTokens: 0
+            contextSizeTokens: 100
+            gitBranch: main
+            inputTokens: 100
+            lastActivityAt: 1787522011053
+            lastPrompt: folded prompt
+            model: glm-5.3
+            outputTokens: 5
+            thinkingTokens: 0
+            userTurnsCount: 1
+            version: 2.1.241

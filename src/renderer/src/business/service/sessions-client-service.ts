@@ -1,4 +1,11 @@
-import type { SessionSnapshot, SessionsUpdateListener } from '#src/shared/business/model/session-model'
+import type {
+  SessionSnapshot,
+  SessionsFetchedUpdate,
+  SessionsFetchedUpdateListener,
+  SessionsUpdateListener,
+} from '#src/shared/business/model/session-model'
+
+let lastSessionsFetchedUpdate: SessionsFetchedUpdate | undefined
 
 export const sessionsClientService = {
   focusSession: (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
@@ -26,6 +33,21 @@ export const sessionsClientService = {
       }
 
       return window.usageApi.listSessions()
+    })
+  },
+  subscribeToSessionsFetched: (params: { onUpdate: SessionsFetchedUpdateListener }): (() => void) => {
+    const { onUpdate } = params
+    const resolvedLastUpdate = lastSessionsFetchedUpdate
+
+    if (resolvedLastUpdate !== undefined) {
+      onUpdate(resolvedLastUpdate)
+    }
+
+    return window.usageApi.onSessionsFetchedUpdate({
+      onUpdate: (update) => {
+        lastSessionsFetchedUpdate = update
+        onUpdate(update)
+      },
     })
   },
   subscribeToSessionsUpdates: (params: { onUpdate: SessionsUpdateListener }): (() => void) => {

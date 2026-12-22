@@ -1,4 +1,4 @@
-import { singletonPattern } from '@beecode/msh-util'
+import { ObjectUtil, singletonPattern } from '@beecode/msh-util'
 
 import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
@@ -8,6 +8,7 @@ import { ClaudeSystemAccessTokenService } from '#src/main/business/service/claud
 import { UsageProviderClaude } from '#src/main/business/service/usage-provider/claude'
 import { type UsageProvider } from '#src/main/business/service/usage-provider/index'
 import { UsageProviderZai } from '#src/main/business/service/usage-provider/zai'
+import { constant } from '#src/main/util/constant'
 import { httpUtil } from '#src/main/util/http-util'
 import { ClaudeAccessTokenSource } from '#src/shared/business/enum/claude-access-token-source-enum'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
@@ -17,21 +18,44 @@ import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-tr
 import { type ProviderSnapshot, type UsageSnapshot, type UsageWindow } from '#src/shared/business/model/usage-model'
 import { TrackerRefreshIntervalService } from '#src/shared/business/service/tracker-refresh-interval-service'
 import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
-import { constant } from '#src/shared/util/constant'
+import { constant as sharedConstant } from '#src/shared/util/constant'
 import { errorUtil } from '#src/shared/util/error-util'
 
+export type TrackerPollResult = {
+  error: unknown
+  snapshot: ProviderSnapshot
+}
+
+class AccessTokenPollError extends Error {
+  constructor(cause: unknown) {
+    super(errorUtil.resolveMessage(cause))
+  }
+}
+
 export class _UsagePollService {
+  protected _connectedDeviceCount = 0
   protected _cycleRefreshIntervalMsByTrackerId = new Map<string, number>()
   protected _generationByTrackerId = new Map<string, number>()
+  protected _isScreenLocked = false
+  protected _isSystemSuspended = false
   protected _isWindowVisible = false
   protected _nextPollAtByTrackerId = new Map<string, number>()
   protected _refreshingTrackerIds = new Set<string>()
   protected _settings: SettingsModel | undefined
   protected _snapshotByTrackerId = new Map<string, ProviderSnapshot>()
   protected _timerByTrackerId = new Map<string, NodeJS.Timeout>()
+  protected _transientFailureCountByTrackerId = new Map<string, number>()
   protected _triggerErrorMessageByTrackerId = new Map<string, string>()
   protected _triggeringTrackerIds = new Set<string>()
   protected readonly _claudeSystemAccessTokenService = new ClaudeSystemAccessTokenService()
+  protected readonly _mobileDevicesChangedSubscription = appEventBusSingleton().subscribe({
+    listener: (devices) => {
+      this._onMobileDevicesChanged({ connectedDeviceCount: devices.length })
+    },
+    type: AppEventType.MOBILE_DEVICES_CHANGED,
+  })
+
+  protected readonly _objectUtil = new ObjectUtil()
   protected readonly _providers: Record<ProviderIdMapper, UsageProvider> = {
     [ProviderIdMapper.CLAUDE]: new UsageProviderClaude(),
     [ProviderIdMapper.ZAI]: new UsageProviderZai(),
@@ -39,8 +63,8 @@ export class _UsagePollService {
 
   protected readonly _settingsRepo = settingsRepoSingleton()
   protected readonly _settingsSavedSubscription = appEventBusSingleton().subscribe({
-    listener: () => {
-      void this.restart().catch(() => {
+    listener: (settings) => {
+      void this._reconcileSettings({ settings }).catch(() => {
         return undefined
       })
     },
@@ -61,12 +85,6 @@ export class _UsagePollService {
     }
 
     await this._resumeTrackers()
-  }
-
-  async restart(): Promise<void> {
-    this.stop()
-    this._settings = this._settingsRepo.fetch()
-    await this.refreshNow()
   }
 
   stop(): void {
@@ -95,6 +113,35 @@ export class _UsagePollService {
     if (isVisible) {
       void this._resumeTrackers()
     }
+  }
+
+  setScreenIsLocked(params: { isLocked: boolean }): void {
+    const { isLocked } = params
+    const isPollingEnabledBeforeChange = this._isPollingEnabled()
+    this._isScreenLocked = isLocked
+    const isPollingEnabledAfterChange = this._isPollingEnabled()
+
+    if (isPollingEnabledBeforeChange === isPollingEnabledAfterChange) {
+      return
+    }
+
+    if (isPollingEnabledAfterChange) {
+      void this._resumeTrackers()
+
+      return
+    }
+
+    this.stop()
+  }
+
+  handleSystemSuspend(): void {
+    this._isSystemSuspended = true
+    this.stop()
+  }
+
+  handleSystemResume(): void {
+    this._isSystemSuspended = false
+    void this._resumeTrackers()
   }
 
   async refreshNow(): Promise<void> {
@@ -159,7 +206,28 @@ export class _UsagePollService {
   }
 
   protected _isPollingEnabled(): boolean {
-    return this._isWindowVisible || (this._settings?.isMobileServerEnabled ?? false)
+    return (
+      !this._isSystemSuspended && ((this._isWindowVisible && !this._isScreenLocked) || this._connectedDeviceCount > 0)
+    )
+  }
+
+  protected _onMobileDevicesChanged(params: { connectedDeviceCount: number }): void {
+    const { connectedDeviceCount } = params
+    const isPollingEnabledBeforeChange = this._isPollingEnabled()
+    this._connectedDeviceCount = connectedDeviceCount
+    const isPollingEnabledAfterChange = this._isPollingEnabled()
+
+    if (isPollingEnabledBeforeChange === isPollingEnabledAfterChange) {
+      return
+    }
+
+    if (isPollingEnabledAfterChange) {
+      void this._resumeTrackers()
+
+      return
+    }
+
+    this.stop()
   }
 
   protected _resolveTracker(params: { trackerId: string }): TrackerConfig | undefined {
@@ -215,15 +283,16 @@ export class _UsagePollService {
     this._refreshingTrackerIds.add(tracker.id)
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
 
-    const providerSnapshot = await this._pollTracker({ tracker })
+    const pollResult = await this._pollTracker({ tracker })
 
     if (generation !== this._generationByTrackerId.get(tracker.id)) {
       return
     }
 
-    this._snapshotByTrackerId.set(tracker.id, providerSnapshot)
+    this._snapshotByTrackerId.set(tracker.id, pollResult.snapshot)
     this._refreshingTrackerIds.delete(tracker.id)
     this._persistSnapshots()
+    this._updateTransientFailureCount({ error: pollResult.error, trackerId: tracker.id })
     this._rescheduleTrackerAfterPoll({ trackerId: tracker.id })
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
   }
@@ -278,7 +347,102 @@ export class _UsagePollService {
     })
   }
 
+  protected async _reconcileSettings(params: { settings: SettingsModel }): Promise<void> {
+    const { settings } = params
+    const previousSettings = this._settings
+    this._settings = settings
+
+    if (previousSettings === undefined) {
+      return
+    }
+
+    this._cancelRemovedTrackerTimers({
+      nextTrackers: settings.trackers,
+      previousTrackers: previousSettings.trackers,
+    })
+
+    await Promise.all(
+      settings.trackers.map((tracker) => {
+        return this._reconcileTracker({
+          previousTracker: previousSettings.trackers.find((candidate) => {
+            return candidate.id === tracker.id
+          }),
+          tracker,
+        })
+      }),
+    )
+  }
+
+  protected async _reconcileTracker(params: {
+    previousTracker: TrackerConfig | undefined
+    tracker: TrackerConfig
+  }): Promise<void> {
+    const { previousTracker, tracker } = params
+
+    if (previousTracker !== undefined && this._objectUtil.deepEqual(previousTracker, tracker)) {
+      return
+    }
+
+    this._cancelTrackerTimer({ trackerId: tracker.id })
+
+    if (!this._isPollingEnabled()) {
+      return
+    }
+
+    if (
+      previousTracker !== undefined &&
+      this._isTrackerSchedulingChangeOnly({ nextTracker: tracker, previousTracker })
+    ) {
+      await this._resumeTracker({ tracker })
+
+      return
+    }
+
+    await this.refreshTracker({ trackerId: tracker.id })
+  }
+
+  protected _isTrackerSchedulingChangeOnly(params: {
+    nextTracker: TrackerConfig
+    previousTracker: TrackerConfig
+  }): boolean {
+    const { nextTracker, previousTracker } = params
+
+    return this._objectUtil.deepEqual(
+      {
+        ...previousTracker,
+        isAutoRefreshPaused: nextTracker.isAutoRefreshPaused,
+        offHoursRefreshIntervalMs: nextTracker.offHoursRefreshIntervalMs,
+        workHoursEndMs: nextTracker.workHoursEndMs,
+        workHoursRefreshIntervalMs: nextTracker.workHoursRefreshIntervalMs,
+        workHoursStartMs: nextTracker.workHoursStartMs,
+      },
+      nextTracker,
+    )
+  }
+
+  protected _cancelRemovedTrackerTimers(params: {
+    nextTrackers: TrackerConfig[]
+    previousTrackers: TrackerConfig[]
+  }): void {
+    const { nextTrackers, previousTrackers } = params
+
+    previousTrackers.forEach((previousTracker) => {
+      const isTrackerRemoved = nextTrackers.every((tracker) => {
+        return tracker.id !== previousTracker.id
+      })
+
+      if (isTrackerRemoved) {
+        this._transientFailureCountByTrackerId.delete(previousTracker.id)
+        this._cancelTrackerTimer({ trackerId: previousTracker.id })
+      }
+    })
+  }
+
   protected async _resumeTrackers(): Promise<void> {
+    if (!this._isPollingEnabled()) {
+      return
+    }
+
     const settings = this._settings
 
     if (settings === undefined) {
@@ -392,40 +556,105 @@ export class _UsagePollService {
     return this._nextPollAtByTrackerId.get(tracker.id)
   }
 
-  protected async _pollTracker(params: { tracker: TrackerConfig }): Promise<ProviderSnapshot> {
+  protected async _pollTracker(params: { tracker: TrackerConfig }): Promise<TrackerPollResult> {
     const { tracker } = params
 
     try {
-      const accessToken = await this._resolveAccessToken({ tracker })
+      let accessToken: string
+
+      try {
+        accessToken = await this._resolveAccessToken({ tracker })
+      } catch (error) {
+        throw new AccessTokenPollError(error)
+      }
 
       if (accessToken === '') {
         return {
-          providerId: tracker.providerId,
-          status: UsageActivityStatus.UNCONFIGURED,
-          trackerId: tracker.id,
-          trackerName: tracker.name,
+          error: undefined,
+          snapshot: {
+            providerId: tracker.providerId,
+            status: UsageActivityStatus.UNCONFIGURED,
+            trackerId: tracker.id,
+            trackerName: tracker.name,
+          },
         }
       }
 
       const usage = await this._fetchUsageWithTokenRefresh({ accessToken, tracker })
 
       return {
-        fetchedAt: Date.now(),
-        providerId: tracker.providerId,
-        status: UsageActivityStatus.OK,
-        trackerId: tracker.id,
-        trackerName: tracker.name,
-        usage,
+        error: undefined,
+        snapshot: {
+          fetchedAt: Date.now(),
+          providerId: tracker.providerId,
+          status: UsageActivityStatus.OK,
+          trackerId: tracker.id,
+          trackerName: tracker.name,
+          usage,
+        },
       }
     } catch (error) {
       return {
-        errorMessage: errorUtil.resolveMessage(error),
-        providerId: tracker.providerId,
-        status: UsageActivityStatus.ERROR,
-        trackerId: tracker.id,
-        trackerName: tracker.name,
+        error,
+        snapshot: {
+          errorMessage: errorUtil.resolveMessage(error),
+          providerId: tracker.providerId,
+          status: UsageActivityStatus.ERROR,
+          trackerId: tracker.id,
+          trackerName: tracker.name,
+        },
       }
     }
+  }
+
+  protected _updateTransientFailureCount(params: { error: unknown; trackerId: string }): void {
+    const { error, trackerId } = params
+
+    if (this._resolveTracker({ trackerId }) === undefined) {
+      return
+    }
+
+    if (this._isTransientPollError({ error })) {
+      this._transientFailureCountByTrackerId.set(
+        trackerId,
+        (this._transientFailureCountByTrackerId.get(trackerId) ?? 0) + 1,
+      )
+
+      return
+    }
+
+    this._transientFailureCountByTrackerId.delete(trackerId)
+  }
+
+  protected _isTransientPollError(params: { error: unknown }): boolean {
+    const { error } = params
+
+    if (error === undefined || error instanceof AccessTokenPollError) {
+      return false
+    }
+
+    const errorStatus = httpUtil.resolveErrorStatus(error)
+
+    if (errorStatus === undefined) {
+      return true
+    }
+
+    if (errorStatus >= constant.usagePoll.transientRetryMinStatus) {
+      return true
+    }
+
+    return constant.usagePoll.transientRetryStatuses.includes(errorStatus)
+  }
+
+  protected _resolveTransientRetryDelayMs(params: { trackerId: string }): number | undefined {
+    const { trackerId } = params
+    const transientFailureCount = this._transientFailureCountByTrackerId.get(trackerId) ?? 0
+
+    if (transientFailureCount === 0 || transientFailureCount > constant.usagePoll.transientRetryDelaysMs.length) {
+      return undefined
+    }
+
+    return constant.usagePoll.transientRetryDelaysMs[transientFailureCount - 1]
   }
 
   protected async _fetchUsageWithTokenRefresh(params: {
@@ -442,9 +671,15 @@ export class _UsagePollService {
         throw error
       }
 
-      const refreshedAccessToken = await this._refreshClaudeSystemAccessToken({
-        command: this._resolveClaudeTokenRefreshCommand({ tracker }),
-      })
+      let refreshedAccessToken: string
+
+      try {
+        refreshedAccessToken = await this._refreshClaudeSystemAccessToken({
+          command: this._resolveClaudeTokenRefreshCommand({ tracker }),
+        })
+      } catch (refreshError) {
+        throw new AccessTokenPollError(refreshError)
+      }
 
       return await provider.fetchUsage({ accessToken: refreshedAccessToken })
     }
@@ -471,7 +706,7 @@ export class _UsagePollService {
       return tracker.accessTokenRefreshCommand
     }
 
-    return constant.claudeSystemAccessToken.cliTokenRefresh.defaultCommand
+    return sharedConstant.claudeSystemAccessToken.cliTokenRefresh.defaultCommand
   }
 
   protected async _refreshClaudeSystemAccessToken(params: { command: string }): Promise<string> {
@@ -504,20 +739,28 @@ export class _UsagePollService {
       return
     }
 
-    this._scheduleTracker({ cycleStartedAt: Date.now(), tracker })
+    this._scheduleTracker({
+      cycleStartedAt: Date.now(),
+      nextPollDelayMs: this._resolveTransientRetryDelayMs({ trackerId }),
+      tracker,
+    })
   }
 
-  protected _scheduleTracker(params: { cycleStartedAt: number; tracker: TrackerConfig }): void {
-    const { cycleStartedAt, tracker } = params
+  protected _scheduleTracker(params: {
+    cycleStartedAt: number
+    nextPollDelayMs?: number
+    tracker: TrackerConfig
+  }): void {
+    const { cycleStartedAt, nextPollDelayMs, tracker } = params
     this._cancelTrackerTimer({ trackerId: tracker.id })
 
     const refreshIntervalMs = this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({
       evaluatedAt: cycleStartedAt,
       tracker,
     })
-    const nextPollAt = cycleStartedAt + refreshIntervalMs
+    const nextPollAt = cycleStartedAt + (nextPollDelayMs ?? refreshIntervalMs)
     const delayMs = Math.max(nextPollAt - Date.now(), 0)
-    this._cycleRefreshIntervalMsByTrackerId.set(tracker.id, refreshIntervalMs)
+    this._cycleRefreshIntervalMsByTrackerId.set(tracker.id, nextPollDelayMs ?? refreshIntervalMs)
     this._nextPollAtByTrackerId.set(tracker.id, nextPollAt)
 
     const timer = setTimeout(() => {

@@ -19,7 +19,7 @@ import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-e
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
-import { type SessionInfo } from '#src/shared/business/model/session-model'
+import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import { SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
 import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type UsageSnapshot } from '#src/shared/business/model/usage-model'
@@ -70,6 +70,29 @@ const sessionWaitingFixture: SessionInfo = {
   sessionId: 's-a',
   startedAt: 1_726_000_000_000,
   status: SessionStatusMapper.WAITING,
+}
+
+const storedBaselineSessionFixture: SessionInfo = {
+  cwd: '/home/user/proj-a',
+  kind: 'claude-code',
+  name: 'session-a',
+  pid: 1234,
+  provider: SessionProviderMapper.CLAUDE_CODE,
+  sessionId: 's-a',
+  startedAt: 1_726_000_000_000,
+  status: SessionStatusMapper.BUSY,
+}
+
+const storedBaselineSnapshotFixture: SessionSnapshot = {
+  fetchedAt: 1_726_000_000_000,
+  sessions: [storedBaselineSessionFixture],
+  unreachableHosts: [],
+}
+
+const changedSessionsSnapshotFixture: SessionSnapshot = {
+  fetchedAt: 1_726_000_002_000,
+  sessions: [{ ...storedBaselineSessionFixture, status: SessionStatusMapper.IDLE }],
+  unreachableHosts: [],
 }
 
 const usageSnapshotFixture: UsageSnapshot = {
@@ -306,6 +329,39 @@ export const mobileServerServiceContractHarness = {
         return await fetchApiResponse({ path: '/api/health', port: service.getPort() ?? 0, tokenVia })
       },
     })
+  },
+
+  async sessionFinishedFromStoredBaselineMessage(params: { token: string }): Promise<unknown> {
+    const { token } = params
+    // The spy stands in for the poll service's stored snapshot: the derived
+    // events service is constructed by the server with its default param, so
+    // the baseline must be read through sessionsPollServiceSingleton()
+    // .getSnapshot() for this term to pass.
+    const getSnapshotSpy = vi
+      .spyOn(sessionsPollServiceSingleton(), 'getSnapshot')
+      .mockReturnValue(storedBaselineSnapshotFixture)
+
+    try {
+      return await withStartedService({
+        run: async ({ service }) => {
+          const messages = await collectWsMessages({
+            count: 2,
+            onOpen: () => {
+              appEventBusSingleton().emit({
+                payload: changedSessionsSnapshotFixture,
+                type: AppEventType.SESSIONS_SNAPSHOT,
+              })
+            },
+            port: service.getPort() ?? 0,
+            token,
+          })
+
+          return messages[1]
+        },
+      })
+    } finally {
+      getSnapshotSpy.mockRestore()
+    }
   },
 
   async sessionInterruptResponse(params: {

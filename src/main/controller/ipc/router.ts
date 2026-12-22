@@ -9,6 +9,7 @@ import { ipcSettings } from '#src/main/controller/ipc/settings'
 import { ipcTrigger } from '#src/main/controller/ipc/trigger'
 import { ipcUpdate } from '#src/main/controller/ipc/update'
 import { ipcUsage } from '#src/main/controller/ipc/usage'
+import { ipcWindow } from '#src/main/controller/ipc/window'
 import { IpcChannelMapper } from '#src/shared/business/enum/ipc-channel-mapper-enum'
 
 export const ipcRouter = {
@@ -58,6 +59,9 @@ export const ipcRouter = {
     ipcMain.handle(IpcChannelMapper.USAGE_REFRESH_TRACKER, ipcUsage.refreshTracker)
     ipcMain.handle(IpcChannelMapper.USAGE_SET_TRACKER_PAUSED, ipcUsage.setTrackerPaused)
     ipcMain.handle(IpcChannelMapper.USAGE_TRIGGER_TRACKER, ipcUsage.triggerTracker)
+
+    // window
+    ipcMain.handle(IpcChannelMapper.WINDOW_SET_RENDERER_VISIBILITY, ipcWindow.setRendererVisibility)
   },
 
   unregister(): void {
@@ -106,5 +110,8 @@ export const ipcRouter = {
     ipcMain.removeHandler(IpcChannelMapper.USAGE_REFRESH_TRACKER)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_SET_TRACKER_PAUSED)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_TRIGGER_TRACKER)
+
+    // window
+    ipcMain.removeHandler(IpcChannelMapper.WINDOW_SET_RENDERER_VISIBILITY)
   },
 }

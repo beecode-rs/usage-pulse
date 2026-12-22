@@ -104,36 +104,24 @@
   text-align: center;
 }
 
-@property --session-pulse-wave {
-  inherits: false;
-  initial-value: 0;
-  syntax: '<number>';
-}
-
-@property --session-pulse-decay {
-  inherits: true;
-  initial-value: 0;
-  syntax: '<number>';
-}
-
-@keyframes session-pulse-wave {
+@keyframes session-pulse-opacity-wave {
   0%,
   100% {
-    --session-pulse-wave: 0;
+    opacity: 0;
   }
 
   50% {
-    --session-pulse-wave: 1;
+    opacity: 1;
   }
 }
 
-@keyframes session-pulse-decay {
-  0% {
-    --session-pulse-decay: 1;
+@keyframes session-pulse-opacity-decay {
+  from {
+    opacity: 1;
   }
 
-  100% {
-    --session-pulse-decay: 0;
+  to {
+    opacity: 0;
   }
 }
 
@@ -222,7 +210,7 @@
 }
 
 .session-finished-pulse {
-  animation: session-pulse-decay 10s linear forwards;
+  animation: session-pulse-opacity-decay 10s linear forwards;
   bottom: -1px;
   left: -3px;
   pointer-events: none;
@@ -232,13 +220,8 @@
 }
 
 .session-finished-pulse::after {
-  animation: session-pulse-wave 1.2s ease-in-out infinite;
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--session-finished) calc(var(--session-pulse-wave) * var(--session-pulse-decay) * 100%),
-      transparent
-    );
+  animation: session-pulse-opacity-wave 1.2s ease-in-out infinite;
+  border: 1px solid var(--session-finished);
   border-left-width: 3px;
   border-radius: 12px;
   content: '';
@@ -247,8 +230,8 @@
 }
 
 .session-waiting-pulse {
-  animation: session-pulse-wave 1.2s ease-in-out infinite;
-  border: 1px solid color-mix(in srgb, var(--session-waiting) calc(var(--session-pulse-wave) * 100%), transparent);
+  animation: session-pulse-opacity-wave 1.2s ease-in-out infinite;
+  border: 1px solid var(--session-waiting);
   border-left-width: 3px;
   border-radius: 12px;
   bottom: -1px;
@@ -261,9 +244,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .session-finished-pulse::after {
-    --session-pulse-wave: 1;
-
     animation: none;
+    opacity: 1;
   }
 
   .session-stack {
@@ -279,9 +261,8 @@
   }
 
   .session-waiting-pulse {
-    --session-pulse-wave: 1;
-
     animation: none;
+    opacity: 1;
   }
 
   .session-refresh-button.is-refreshing svg {

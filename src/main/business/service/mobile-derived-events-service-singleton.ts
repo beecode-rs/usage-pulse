@@ -2,6 +2,7 @@ import { singletonPattern } from '@beecode/msh-util'
 
 import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
+import { sessionsPollServiceSingleton } from '#src/main/business/service/sessions/poll-service-singleton'
 import { constant } from '#src/main/util/constant'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
@@ -19,8 +20,15 @@ export class _MobileDerivedEventsService {
   protected _previousStatusByTrackerId = new Map<string, UsageActivityStatus>()
   protected _subscriptions: { unsubscribe: () => void }[] = []
 
+  constructor(
+    protected readonly _params: {
+      resolveCurrentSessionsSnapshot: () => SessionSnapshot | undefined
+    } = { resolveCurrentSessionsSnapshot: () => sessionsPollServiceSingleton().getSnapshot() },
+  ) {}
+
   start(): void {
     this.stop()
+    this._seedPreviousSessionsSnapshot()
     this._subscriptions = [
       appEventBusSingleton().subscribe({
         listener: (snapshot) => {
@@ -45,6 +53,10 @@ export class _MobileDerivedEventsService {
     this._previousSessionsSnapshot = undefined
     this._previousSeverityByWindowKey = new Map()
     this._previousStatusByTrackerId = new Map()
+  }
+
+  protected _seedPreviousSessionsSnapshot(): void {
+    this._previousSessionsSnapshot = this._params.resolveCurrentSessionsSnapshot()
   }
 
   protected _onSessionsSnapshot(params: { snapshot: SessionSnapshot }): void {

@@ -57,6 +57,12 @@ export class _RemoteUsageService {
     this._remoteServers = []
   }
 
+  reconnect(): void {
+    this._connectionByServerId.forEach((connection) => {
+      connection.client.connect()
+    })
+  }
+
   getSnapshot(): UsageSnapshot {
     return { providers: this._buildProviderSnapshots(), remoteServers: this._buildServerStatuses() }
   }

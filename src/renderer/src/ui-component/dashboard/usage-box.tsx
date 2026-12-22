@@ -6,10 +6,10 @@ import { usageActivityStatusService } from '#src/renderer/src/business/service/u
 import { usageRemoteTrackerService } from '#src/renderer/src/business/service/usage-remote-tracker-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
-import { DashboardRefreshProgressBar } from '#src/renderer/src/ui-component/dashboard/refresh-progress-bar'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
 import { UsageDashboardRefreshButton } from '#src/renderer/src/ui-component/usage-dashboard/refresh-button'
+import { UsageDashboardRefreshProgressBar } from '#src/renderer/src/ui-component/usage-dashboard/refresh-progress-bar'
 import { UsageDashboardRemoteBadge } from '#src/renderer/src/ui-component/usage-dashboard/remote-badge'
 import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
@@ -306,7 +306,7 @@ export const DashboardUsageBox = (props: {
         </p>
       )}
       {renderBody()}
-      <DashboardRefreshProgressBar
+      <UsageDashboardRefreshProgressBar
         ariaLabel={`${providerSnapshot.trackerName} time until next auto-refresh`}
         isAutoRefreshPaused={isAutoRefreshPaused}
         nextRefreshAt={providerSnapshot.nextRefreshAt}

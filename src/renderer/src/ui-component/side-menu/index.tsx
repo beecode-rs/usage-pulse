@@ -169,7 +169,7 @@ export const SideMenu = <ItemId extends string>(props: {
   return (
     <nav aria-label="Main navigation" className={resolveMenuClassName()}>
       <div className="side-menu-brand">
-        <span className={resolveBrandDotClassName({ statusDot })} title={statusDotTitle} />
+        <span className={resolveBrandDotClassName({ statusDot })} key={statusDot ?? 'none'} title={statusDotTitle} />
         {!isCollapsed && <span className="side-menu-brand-label">{title}</span>}
       </div>
       <div className="side-menu-items">

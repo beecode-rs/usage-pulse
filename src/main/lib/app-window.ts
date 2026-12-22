@@ -2,16 +2,14 @@ import { typeUtil } from '@beecode/msh-util'
 import { BrowserWindow, app, shell } from 'electron'
 import { join } from 'node:path'
 
+import { windowVisibilityTrackerSingleton } from '#src/main/lib/window-visibility-tracker-singleton'
 import { config } from '#src/main/util/config'
 import { osUtil } from '#src/main/util/os-util'
 import { OS } from '#src/shared/business/enum/os-enum'
 import { appTitleUtil } from '#src/shared/util/app-title-util'
 
-export type WindowVisibilityChangeListener = (params: { isVisible: boolean }) => void
-
 export class AppWindow {
-  create(params: { onVisibilityChange?: WindowVisibilityChangeListener } = {}): BrowserWindow {
-    const { onVisibilityChange } = params
+  create(): BrowserWindow {
     this._setDevelopmentDockIcon()
 
     const browserWindow = new BrowserWindow({
@@ -33,9 +31,7 @@ export class AppWindow {
       browserWindow.show()
     })
 
-    if (onVisibilityChange !== undefined) {
-      this._watchVisibility({ browserWindow, onVisibilityChange })
-    }
+    this._watchVisibility({ browserWindow })
 
     browserWindow.webContents.setWindowOpenHandler((details) => {
       void shell.openExternal(details.url)
@@ -81,22 +77,19 @@ export class AppWindow {
     app.dock?.setIcon(join(__dirname, '../../build/icons/512x512.png'))
   }
 
-  protected _watchVisibility(params: {
-    browserWindow: BrowserWindow
-    onVisibilityChange: WindowVisibilityChangeListener
-  }): void {
-    const { browserWindow, onVisibilityChange } = params
-    const notifyVisible = (): void => {
-      onVisibilityChange({ isVisible: true })
+  protected _watchVisibility(params: { browserWindow: BrowserWindow }): void {
+    const { browserWindow } = params
+    const reportShown = (): void => {
+      windowVisibilityTrackerSingleton().setIsShown({ isShown: true })
     }
 
-    const notifyHidden = (): void => {
-      onVisibilityChange({ isVisible: false })
+    const reportHidden = (): void => {
+      windowVisibilityTrackerSingleton().setIsShown({ isShown: false })
     }
 
-    browserWindow.on('show', notifyVisible)
-    browserWindow.on('restore', notifyVisible)
-    browserWindow.on('hide', notifyHidden)
-    browserWindow.on('minimize', notifyHidden)
+    browserWindow.on('show', reportShown)
+    browserWindow.on('restore', reportShown)
+    browserWindow.on('hide', reportHidden)
+    browserWindow.on('minimize', reportHidden)
   }
 }

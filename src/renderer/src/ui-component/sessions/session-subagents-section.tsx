@@ -1,8 +1,10 @@
 import { type ReactElement } from 'react'
 
+import { useTickingNowMs } from '#src/renderer/src/business/hook/use-ticking-now-ms'
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { ChevronIcon } from '#src/renderer/src/ui-component/icon/chevron-icon'
 import { LayersIcon } from '#src/renderer/src/ui-component/icon/layers-icon'
+import { constant } from '#src/renderer/src/util/constant'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionSubagentInfo } from '#src/shared/business/model/session-model'
 
@@ -52,12 +54,12 @@ const renderSubagentRow = (params: { nowMs: number; subagent: SessionSubagentInf
 
 export const SessionsSubagentsSection = (props: {
   isExpanded: boolean
-  nowMs: number
   onToggle: () => void
   ownStatus: SessionStatusMapper | undefined
   subagents: SessionSubagentInfo[]
 }): ReactElement => {
-  const { isExpanded, nowMs, onToggle, ownStatus, subagents } = props
+  const { isExpanded, onToggle, ownStatus, subagents } = props
+  const nowMs = useTickingNowMs({ tickIntervalMs: constant.ui.nowTickIntervalMs })
   const subagentsStatus = sessionPresentationService.resolveSubagentsStatus({ subagents })
   const countLabel = sessionPresentationService.resolveSubagentCountLabel({ subagents })
 
