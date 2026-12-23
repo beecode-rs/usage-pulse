@@ -7,8 +7,11 @@
 // reachable through the user bin dirs prepended to the child PATH, with HOME
 // pointed at a temp dir and PATH reduced to the packaged-app default, so the
 // test fails whenever the env enrichment is dropped from the tmux spawn.
+// The batch lookups behind the pid-less focus (the tmux session of several pids
+// in one pass, and the pids that hold a terminal) run against the same fake tmux
+// plus a fake ps, so their child-process choreography is covered as well.
 
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -20,6 +23,90 @@ import { OS } from '#src/shared/business/enum/os-enum'
 const fakeTmuxScript = `#!/bin/sh
 printf 's09\\t4242\\t/home/user/project\\t5\\tOC | tmux focus via user bin dirs\\n'
 `
+
+const fakeLookupTmuxScript = `#!/bin/sh
+if [ -n "$USAGE_PULSE_LOCATE_ARGS_LOG" ]; then
+  printf 'tmux %s\\n' "$*" >> "$USAGE_PULSE_LOCATE_ARGS_LOG"
+fi
+printf 's01\\t501\\t/home/user/project\\t5\\tOC | pane one\\ns02\\t601\\t/home/user/other\\t6\\tOC | pane two\\n'
+`
+
+const fakeLookupPsScript = `#!/bin/sh
+if [ -n "$USAGE_PULSE_LOCATE_ARGS_LOG" ]; then
+  printf 'ps %s\\n' "$*" >> "$USAGE_PULSE_LOCATE_ARGS_LOG"
+fi
+case "$*" in
+  'ax -o pid=,ppid='*)
+    printf '  501 1\\n4242 501\\n4243 4242\\n555 1\\n601 1\\n'
+    ;;
+  'ax -o pid=,tty='*)
+    printf '%s\\n' "$USAGE_PULSE_LOCATE_PS_TTY_ROWS"
+    ;;
+esac
+`
+
+const installLocalLookupShims = async (params: { psTtyRows: string }) => {
+  const { psTtyRows } = params
+  const homeDir = await mkdtemp(join(tmpdir(), 'usage-pulse-locate-home-'))
+  const binDir = await mkdtemp(join(tmpdir(), 'usage-pulse-locate-bin-'))
+  const argsLogPath = join(binDir, 'args.log')
+  const originalHome = process.env.HOME
+  const originalPath = process.env.PATH
+  const originalArgsLog = process.env.USAGE_PULSE_LOCATE_ARGS_LOG
+  const originalPsTtyRows = process.env.USAGE_PULSE_LOCATE_PS_TTY_ROWS
+  const userBinDir = join(homeDir, '.local', 'bin')
+
+  await mkdir(userBinDir, { recursive: true })
+  await writeFile(join(userBinDir, 'tmux'), fakeLookupTmuxScript, 'utf8')
+  await writeFile(join(binDir, 'ps'), fakeLookupPsScript, 'utf8')
+  await chmod(join(userBinDir, 'tmux'), 0o755)
+  await chmod(join(binDir, 'ps'), 0o755)
+  process.env.HOME = homeDir
+  process.env.PATH = binDir
+  process.env.USAGE_PULSE_LOCATE_ARGS_LOG = argsLogPath
+  process.env.USAGE_PULSE_LOCATE_PS_TTY_ROWS = psTtyRows
+
+  return {
+    argsLogPath,
+    restoreEnvironment: async () => {
+      if (originalHome === undefined) {
+        delete process.env.HOME
+      } else {
+        process.env.HOME = originalHome
+      }
+
+      if (originalArgsLog === undefined) {
+        delete process.env.USAGE_PULSE_LOCATE_ARGS_LOG
+      } else {
+        process.env.USAGE_PULSE_LOCATE_ARGS_LOG = originalArgsLog
+      }
+
+      if (originalPsTtyRows === undefined) {
+        delete process.env.USAGE_PULSE_LOCATE_PS_TTY_ROWS
+      } else {
+        process.env.USAGE_PULSE_LOCATE_PS_TTY_ROWS = originalPsTtyRows
+      }
+
+      process.env.PATH = originalPath
+      await rm(binDir, { force: true, recursive: true })
+      await rm(homeDir, { force: true, recursive: true })
+    },
+  }
+}
+
+const installBinarylessLookupPath = async () => {
+  const binDir = await mkdtemp(join(tmpdir(), 'usage-pulse-locate-absent-'))
+  const originalPath = process.env.PATH
+
+  process.env.PATH = binDir
+
+  return {
+    restoreEnvironment: async () => {
+      process.env.PATH = originalPath
+      await rm(binDir, { force: true, recursive: true })
+    },
+  }
+}
 
 describe('SessionsFocusTmuxLocateService', () => {
   const service = new SessionsFocusTmuxLocateService()
@@ -273,3 +360,57 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
     })
   },
 )
+
+describe('SessionsFocusTmuxLocateService batch lookups [contract supplement]', () => {
+  const service = new SessionsFocusTmuxLocateService()
+
+  it('resolves the tmux session of every pid hosted by a pane and leaves the others out', async () => {
+    const shim = await installLocalLookupShims({ psTtyRows: '' })
+
+    try {
+      const sessionNameByPid = await service.resolveLocalSessionNamesByPids({ pids: [4243, 4242, 555] })
+
+      expect(sessionNameByPid).toEqual(
+        new Map([
+          [4243, 's01'],
+          [4242, 's01'],
+        ]),
+      )
+    } finally {
+      await shim.restoreEnvironment()
+    }
+  })
+
+  it('spawns neither tmux nor ps when there is no pid to resolve', async () => {
+    const shim = await installLocalLookupShims({ psTtyRows: '' })
+
+    try {
+      await expect(service.resolveLocalSessionNamesByPids({ pids: [] })).resolves.toEqual(new Map())
+      await expect(readFile(shim.argsLogPath, 'utf8')).rejects.toThrow()
+    } finally {
+      await shim.restoreEnvironment()
+    }
+  })
+
+  it('keeps the pids that hold a terminal and drops the detached markers of both platforms', async () => {
+    const shim = await installLocalLookupShims({ psTtyRows: '  501 ttys009\n502 ??\n601 ?\n701 pts/0\n' })
+
+    try {
+      const ttyPids = await service.resolveLocalTtyPids({ pids: [501, 502, 601, 701, 999] })
+
+      expect(ttyPids).toEqual(new Set([501, 701]))
+    } finally {
+      await shim.restoreEnvironment()
+    }
+  })
+
+  it('reports no terminal pid when the process list cannot be read', async () => {
+    const shim = await installBinarylessLookupPath()
+
+    try {
+      await expect(service.resolveLocalTtyPids({ pids: [501] })).resolves.toEqual(new Set())
+    } finally {
+      await shim.restoreEnvironment()
+    }
+  })
+})

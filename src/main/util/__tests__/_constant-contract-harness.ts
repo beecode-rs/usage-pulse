@@ -21,4 +21,9 @@ export const constantContractHarness = {
 
     return constant.digitsOnlyRegex.test(segment)
   },
+  isNoTtyColumn: (params: { tty: string }) => {
+    const { tty } = params
+
+    return constant.noTtyColumnRegex.test(tty)
+  },
 }

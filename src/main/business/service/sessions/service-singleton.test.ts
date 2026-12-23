@@ -22,9 +22,14 @@
 // - the local tmux fallback: when no terminal app bundle is found the attached tmux
 //   clients are tried in Ghostty > Terminal.app > VS Code order, with the
 //   tmux-companion app as the last resort (the harness stubs the locate calls)
+// - the tmux-companion client: a tmux client owned by the tmux-companion app hands the
+//   session switch to the companion focus api instead of only raising its window
 // - the pid-less local flow: opencode sessions without a pid resolve their process
 //   by working directory first, then fall back to the tmux cwd match (the harness
 //   stubs the process resolution)
+// - the hosted pid pick: a pid-less session takes the most recent process of its
+//   directory that a tmux pane or a terminal app hosts, skipping detached daemons,
+//   IDE helpers and attached processes without a terminal host
 // - the interrupt flow behind the per-session refresh button: a local session id
 //   goes to the local OpenCode daemon, a remote one to its configured ssh host,
 //   a host that is no longer configured rejects before anything runs, and the
@@ -487,6 +492,66 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)('SessionsService [contr
     )
   })
 
+  it('skips detached and unhosted processes and focuses the tmux pane hosting the terminal process', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
+    service.isLocalPidByCwdStubbed = false
+    service.macOsBundleResolveError = new Error('could not find an application bundle for the session process')
+    service.localPidsByCwd = [9001, 9002, 3003]
+    service.localPaneSessionNameByPid = { 3003: 'work' }
+    service.localTmuxSessionNameByPid = { 3003: 'work' }
+    service.localTtyPids = [9001, 3003]
+
+    await service.focusSession({ cwd: '/Users/user/project' })
+
+    expect(service.macOsBundleResolveCalls.map((call) => call.pid)).toEqual([9001, 3003])
+    expect(service.companionFocusCalls).toEqual([{ host: undefined, sessionName: 'work' }])
+  })
+
+  it('focuses the terminal app hosting the attached process when no tmux pane hosts the directory', async () => {
+    const service = new SessionsServiceContractHarness({
+      focusPlatform: OS.MACOS,
+      macOsBundlePath: '/Applications/Ghostty.app',
+    })
+    service.isLocalPidByCwdStubbed = false
+    service.localPidsByCwd = [9001, 7001]
+    service.localTtyPids = [7001]
+
+    await service.focusSession({ cwd: '/Users/user/project' })
+
+    expect(service.macOsBundleResolveCalls.map((call) => call.pid)).toEqual([7001, 7001])
+    expect(service.macOsTabFocusCalls).toEqual([{ cwd: '/Users/user/project', matchRank: 0 }])
+  })
+
+  it('rejects a pid-less session whose directory holds only detached processes', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
+    service.isLocalPidByCwdStubbed = false
+    service.localPidsByCwd = [9001, 9002]
+
+    await expect(service.focusSession({ cwd: '/Users/user/project' })).rejects.toThrow(
+      'could not find a terminal app or a tmux session hosting the session process',
+    )
+
+    expect(service.macOsBundleResolveCalls).toEqual([])
+    expect(service.companionFocusCalls).toEqual([])
+  })
+
+  it('keeps an attached process for the Linux window lookup when no tmux pane hosts it', async () => {
+    const pathOverride = await installBinarylessPath()
+
+    try {
+      const service = new SessionsServiceContractHarness({ focusPlatform: OS.LINUX, isWaylandSession: false })
+      service.isLocalPidByCwdStubbed = false
+      service.localPidsByCwd = [9001, 7001]
+      service.localTtyPids = [7001]
+
+      await expect(service.focusSession({ cwd: '/home/user/project' })).rejects.toThrow(
+        'focusing a session terminal on Linux requires the xdotool tool; install it via the system package manager',
+      )
+    } finally {
+      await pathOverride.restoreEnvironment()
+    }
+  })
+
   it('focuses a remote session through the tmux-companion app', async () => {
     const host = { id: 'host-1', isEnabled: true, url: 'ssh://user@remote.example:2222' }
     const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
@@ -585,6 +650,50 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)('SessionsService [contr
     await service.focusSession({ cwd: '/Users/user/project', pid: 4242 })
 
     expect(service.macOsTtyFocusCalls).toEqual([{ sessionTty: '/dev/ttys009' }])
+    expect(service.macOsBundleActivateCalls).toEqual([])
+  })
+
+  it('hands the session switch to the tmux-companion app when it owns the attached tmux client', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
+    service.macOsBundleResolveError = new Error('could not find an application bundle for the session process')
+    service.localTmuxSessionName = 's05'
+    service.localTmuxClientTtys = ['/dev/ttys009']
+    service.macOsTmuxClientBundlePathByTty['/dev/ttys009'] = '/Applications/Tmux Companion.app'
+
+    await service.focusSession({ cwd: '/Users/user/project', pid: 4242 })
+
+    expect(service.companionFocusCalls).toEqual([{ host: undefined, sessionName: 's05' }])
+    expect(service.macOsBundleActivateCalls).toEqual([])
+  })
+
+  it('prefers a Ghostty tmux client over a tmux-companion client regardless of order', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
+    service.macOsBundleResolveError = new Error('could not find an application bundle for the session process')
+    service.localTmuxSessionName = 's05'
+    service.localTmuxClientTtys = ['/dev/ttys009', '/dev/ttys010']
+    service.macOsTmuxClientBundlePathByTty['/dev/ttys009'] = '/Applications/Tmux Companion.app'
+    service.macOsTmuxClientBundlePathByTty['/dev/ttys010'] = '/Applications/Ghostty.app'
+    service.macOsGhosttyTtyFocusOutcome = GhosttyFocusOutcomeMapper.FOCUSED
+
+    await service.focusSession({ cwd: '/Users/user/project', pid: 4242 })
+
+    expect(service.macOsTtyFocusCalls).toEqual([{ sessionTty: '/dev/ttys010' }])
+    expect(service.companionFocusCalls).toEqual([])
+  })
+
+  it('moves the tmux-companion session switch behind a Ghostty client that cannot be focused', async () => {
+    const service = new SessionsServiceContractHarness({ focusPlatform: OS.MACOS })
+    service.macOsBundleResolveError = new Error('could not find an application bundle for the session process')
+    service.localTmuxSessionName = 's05'
+    service.localTmuxClientTtys = ['/dev/ttys010', '/dev/ttys009']
+    service.macOsTmuxClientBundlePathByTty['/dev/ttys009'] = '/Applications/Tmux Companion.app'
+    service.macOsTmuxClientBundlePathByTty['/dev/ttys010'] = '/Applications/Ghostty.app'
+    service.macOsGhosttyTtyFocusOutcome = GhosttyFocusOutcomeMapper.MISSING
+
+    await service.focusSession({ cwd: '/Users/user/project', pid: 4242 })
+
+    expect(service.macOsTtyFocusCalls).toEqual([{ sessionTty: '/dev/ttys010' }])
+    expect(service.companionFocusCalls).toEqual([{ host: undefined, sessionName: 's05' }])
     expect(service.macOsBundleActivateCalls).toEqual([])
   })
 

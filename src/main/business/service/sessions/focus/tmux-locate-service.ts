@@ -115,16 +115,48 @@ export class SessionsFocusTmuxLocateService {
     return await this._resolveMatchedSessionName({ cwd, name, paneRows, pid })
   }
 
+  async resolveLocalSessionNamesByPids(params: { pids: number[] }): Promise<Map<number, string>> {
+    const { pids } = params
+
+    if (pids.length === 0) {
+      return new Map<number, string>()
+    }
+
+    const [paneRows, parentByPid] = await Promise.all([this._resolveLocalPaneRows(), this._resolveParentByPid({})])
+
+    return new Map<number, string>(
+      pids.flatMap((pid): [number, string][] => {
+        const ancestorPids = this.resolveAncestorPids({ parentByPid, pid })
+        const sessionName = this.resolveSessionNameByPid({ ancestorPids, paneRows })
+
+        if (sessionName === undefined) {
+          return []
+        }
+
+        return [[pid, sessionName]]
+      }),
+    )
+  }
+
   async resolveLocalTtyPid(params: { ttyPath: string }): Promise<number | undefined> {
     const { ttyPath } = params
-    const { stdout } = await execFileAsync('ps', ['ax', '-o', 'pid=,tty='], {
-      timeout: constant.sessions.psQuery.timeoutMs,
-    })
-    const matchedRow = this.parseProcessTtyRows({ stdout }).find((processTtyRow) => {
+    const processTtyRows = await this._listLocalProcessTtyRows()
+    const matchedRow = processTtyRows.find((processTtyRow) => {
       return `/dev/${processTtyRow.tty}` === ttyPath
     })
 
     return matchedRow?.pid
+  }
+
+  async resolveLocalTtyPids(params: { pids: number[] }): Promise<Set<number>> {
+    const { pids } = params
+    const ttyPids = await this._listLocalTtyPids()
+
+    return new Set(
+      pids.filter((pid) => {
+        return ttyPids.has(pid)
+      }),
+    )
   }
 
   async resolveRemoteSessionName(params: {
@@ -281,16 +313,21 @@ export class SessionsFocusTmuxLocateService {
 
   protected async _resolveAncestorPids(params: { host?: SshHostConfig; pid: number }): Promise<Set<number>> {
     const { host, pid } = params
+    const parentByPid = await this._resolveParentByPid({ host })
+
+    return this.resolveAncestorPids({ parentByPid, pid })
+  }
+
+  protected async _resolveParentByPid(params: { host?: SshHostConfig }): Promise<Map<number, number>> {
+    const { host } = params
     const processListCommand = 'ps ax -o pid=,ppid='
     const stdout = await this._resolveProcessListStdout({ host, processListCommand })
-    const processRows = this.parseProcessRows({ stdout })
-    const parentByPid = new Map(
-      processRows.map((processRow) => {
+
+    return new Map(
+      this.parseProcessRows({ stdout }).map((processRow) => {
         return [processRow.pid, processRow.ppid]
       }),
     )
-
-    return this.resolveAncestorPids({ parentByPid, pid })
   }
 
   protected async _resolveLocalPaneRows(): Promise<SessionsFocusTmuxPaneRow[]> {
@@ -357,6 +394,32 @@ export class SessionsFocusTmuxLocateService {
     })
 
     return this.parsePaneRows({ stdout })
+  }
+
+  protected async _listLocalProcessTtyRows(): Promise<TmuxProcessTtyRow[]> {
+    const { stdout } = await execFileAsync('ps', ['ax', '-o', 'pid=,tty='], {
+      timeout: constant.sessions.psQuery.timeoutMs,
+    })
+
+    return this.parseProcessTtyRows({ stdout })
+  }
+
+  protected async _listLocalTtyPids(): Promise<Set<number>> {
+    try {
+      const processTtyRows = await this._listLocalProcessTtyRows()
+
+      return new Set(
+        processTtyRows
+          .filter((processTtyRow) => {
+            return !constant.noTtyColumnRegex.test(processTtyRow.tty)
+          })
+          .map((processTtyRow) => {
+            return processTtyRow.pid
+          }),
+      )
+    } catch {
+      return new Set<number>()
+    }
   }
 
   protected async _runLocalTmux(params: { args: string[] }): Promise<string> {

@@ -69,15 +69,11 @@ export class SessionsProcessService {
     }
   }
 
-  async resolveMostRecentPidByCwd(params: { cwd: string }): Promise<number | undefined> {
+  async resolveRecentPidsByCwd(params: { cwd: string }): Promise<number[]> {
     const { cwd } = params
     const pids = await this.resolvePidsByCwd({ cwd })
 
-    if (pids.length === 0) {
-      return undefined
-    }
-
-    return await this._resolveMostRecentPid({ pids })
+    return await this._sortPidsByRecentStart({ pids })
   }
 
   async resolvePidsByCwd(params: { cwd: string }): Promise<number[]> {
@@ -213,17 +209,21 @@ export class SessionsProcessService {
     }
   }
 
-  protected async _resolveMostRecentPid(params: { pids: number[] }): Promise<number | undefined> {
+  protected async _sortPidsByRecentStart(params: { pids: number[] }): Promise<number[]> {
+    const { pids } = params
     const pidStarts = await Promise.all(
-      params.pids.map(async (pid) => {
+      pids.map(async (pid) => {
         return { pid, startedAtMs: await this.resolveProcessStartTime({ pid }) }
       }),
     )
-    const orderedPidStarts = [...pidStarts].sort((left, right) => {
-      return this._resolvePidStartRank(right) - this._resolvePidStartRank(left)
-    })
 
-    return orderedPidStarts[0]?.pid
+    return [...pidStarts]
+      .sort((left, right) => {
+        return this._resolvePidStartRank(right) - this._resolvePidStartRank(left)
+      })
+      .map((pidStart) => {
+        return pidStart.pid
+      })
   }
 
   protected _resolvePidStartRank(params: { startedAtMs?: number }): number {

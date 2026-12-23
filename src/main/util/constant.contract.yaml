@@ -149,3 +149,27 @@ methods:
       - params:
           - segment: '1 2'
         result: false
+  isNoTtyColumn:
+    terms:
+      # --- ps tty column of a process without a controlling terminal ---
+      # macOS prints two question marks.
+      - params:
+          - tty: '??'
+        result: true
+      # Linux prints a single question mark.
+      - params:
+          - tty: '?'
+        result: true
+      # --- tty column of an attached process ---
+      # A macOS pty name is a real terminal.
+      - params:
+          - tty: ttys000
+        result: false
+      # A Linux pty name is a real terminal.
+      - params:
+          - tty: pts/0
+        result: false
+      # Question marks followed by a name are not the detached marker.
+      - params:
+          - tty: '?ttys000'
+        result: false

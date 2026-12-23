@@ -29,6 +29,12 @@ export class SessionsFocusMacOsService {
     return basename(bundlePath) === constant.sessions.focus.macOs.terminalAppBundleBasename
   }
 
+  isTmuxCompanionBundle(params: { bundlePath: string }): boolean {
+    const { bundlePath } = params
+
+    return basename(bundlePath) === constant.sessions.focus.tmux.companionAppBundleBasename
+  }
+
   isVsCodeBundle(params: { bundlePath: string }): boolean {
     const { bundlePath } = params
 

@@ -9,14 +9,19 @@ import { type SshHostConfig } from '#src/shared/business/model/settings-model'
 export class SessionsServiceContractHarness extends _SessionsService {
   claudeSubagentsBySessionId: Map<string, ClaudeSessionSubagentsRaw> | undefined
   isLinuxFocusToolInstalled: boolean | undefined
+  isLocalPidByCwdStubbed = true
   isMacOsGhosttyPeersStubbed = true
   isMacOsGhosttySessionTtyStubbed = true
   isMacOsWindowFocusStubbed = true
   linuxFocusToolInstallAttemptCount = 0
   linuxFocusToolInstallError: Error | undefined
+  localPaneSessionNameByPid: Record<number, string> = {}
   localPidByCwd: number | undefined
+  localPidsByCwd: number[] = []
   localTmuxClientTtys: string[] = []
   localTmuxSessionName: string | undefined
+  localTmuxSessionNameByPid: Record<number, string> = {}
+  localTtyPids: number[] = []
   macOsAgentsQueryStdout: string | undefined
   macOsBundleResolveError: Error | undefined
   macOsGhosttyFocusPeers: SessionsFocusGhosttyPeer[] = []
@@ -76,10 +81,42 @@ export class SessionsServiceContractHarness extends _SessionsService {
     return Promise.resolve(this._macOsBundlePath)
   }
 
-  protected override _resolveLocalPidByCwd(params: { cwd: string }): Promise<number | undefined> {
+  protected override async _resolveLocalPidByCwd(params: { cwd: string }): Promise<number | undefined> {
     this.localPidByCwdResolveCalls.push(params)
 
-    return Promise.resolve(this.localPidByCwd)
+    if (!this.isLocalPidByCwdStubbed) {
+      return await super._resolveLocalPidByCwd(params)
+    }
+
+    return this.localPidByCwd
+  }
+
+  protected override _resolveLocalPidsByCwd(params: { cwd: string }): Promise<number[]> {
+    return Promise.resolve(this.localPidsByCwd)
+  }
+
+  protected override _listLocalSessionNamesByPids(params: { pids: number[] }): Promise<Map<number, string>> {
+    const sessionNameEntries = params.pids.flatMap((pid): [number, string][] => {
+      const sessionName = this.localPaneSessionNameByPid[pid]
+
+      if (sessionName === undefined) {
+        return []
+      }
+
+      return [[pid, sessionName]]
+    })
+
+    return Promise.resolve(new Map<number, string>(sessionNameEntries))
+  }
+
+  protected override _resolveLocalTtyPids(params: { pids: number[] }): Promise<Set<number>> {
+    return Promise.resolve(
+      new Set(
+        params.pids.filter((pid) => {
+          return this.localTtyPids.includes(pid)
+        }),
+      ),
+    )
   }
 
   protected override _resolveLocalTmuxSessionName(params: {
@@ -89,7 +126,17 @@ export class SessionsServiceContractHarness extends _SessionsService {
   }): Promise<string | undefined> {
     this.localTmuxSessionResolveCalls.push(params)
 
-    return Promise.resolve(this.localTmuxSessionName)
+    return Promise.resolve(this._resolveStubbedLocalTmuxSessionName(params))
+  }
+
+  protected _resolveStubbedLocalTmuxSessionName(params: { pid?: number }): string | undefined {
+    const { pid } = params
+
+    if (pid === undefined) {
+      return this.localTmuxSessionName
+    }
+
+    return this.localTmuxSessionNameByPid[pid] ?? this.localTmuxSessionName
   }
 
   protected override _resolveRemoteTmuxSessionName(params: {

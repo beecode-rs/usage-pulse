@@ -193,8 +193,100 @@ export class _SessionsService {
     }
   }
 
-  protected _resolveLocalPidByCwd(params: { cwd: string }): Promise<number | undefined> {
-    return this._processService.resolveMostRecentPidByCwd(params)
+  protected async _resolveLocalPidByCwd(params: { cwd: string }): Promise<number | undefined> {
+    const { cwd } = params
+    const pids = await this._resolveLocalPidsByCwd({ cwd })
+    const [sessionNameByPid, ttyPids] = await Promise.all([
+      this._listLocalSessionNamesByPids({ pids }),
+      this._resolveLocalTtyPids({ pids }),
+    ])
+
+    return await this._resolveHostedPid({ index: 0, pids, sessionNameByPid, ttyPids })
+  }
+
+  protected _resolveLocalPidsByCwd(params: { cwd: string }): Promise<number[]> {
+    return this._processService.resolveRecentPidsByCwd(params)
+  }
+
+  protected _listLocalSessionNamesByPids(params: { pids: number[] }): Promise<Map<number, string>> {
+    return this._tmuxLocateService.resolveLocalSessionNamesByPids(params)
+  }
+
+  protected _resolveLocalTtyPids(params: { pids: number[] }): Promise<Set<number>> {
+    return this._tmuxLocateService.resolveLocalTtyPids(params)
+  }
+
+  protected async _resolveHostedPid(params: {
+    index: number
+    pids: number[]
+    sessionNameByPid: Map<number, string>
+    ttyPids: Set<number>
+  }): Promise<number | undefined> {
+    const { index, pids, sessionNameByPid, ttyPids } = params
+    const pid = pids[index]
+
+    if (pid === undefined) {
+      return undefined
+    }
+
+    if (await this._isPidHostedByTerminal({ pid, sessionNameByPid, ttyPids })) {
+      return pid
+    }
+
+    return await this._resolveHostedPid({ index: index + 1, pids, sessionNameByPid, ttyPids })
+  }
+
+  protected async _isPidHostedByTerminal(params: {
+    pid: number
+    sessionNameByPid: Map<number, string>
+    ttyPids: Set<number>
+  }): Promise<boolean> {
+    const { pid, sessionNameByPid, ttyPids } = params
+    const platform = this._resolveFocusPlatform()
+
+    if (sessionNameByPid.has(pid)) {
+      return true
+    }
+
+    if (!ttyPids.has(pid)) {
+      return false
+    }
+
+    switch (platform) {
+      case OS.LINUX: {
+        return true
+      }
+
+      case OS.MACOS: {
+        return await this._isPidInsideAppBundle({ pid })
+      }
+
+      case OS.WINDOWS: {
+        return false
+      }
+
+      default: {
+        throw typeUtil.exhaustiveError('unsupported platform [platform]', platform)
+      }
+    }
+  }
+
+  protected async _isPidInsideAppBundle(params: { pid: number }): Promise<boolean> {
+    const { pid } = params
+    const bundlePath = await this._resolveAppBundlePathIfExists({ hopCount: 0, pid })
+
+    return bundlePath !== undefined
+  }
+
+  protected async _resolveAppBundlePathIfExists(params: {
+    hopCount: number
+    pid: number
+  }): Promise<string | undefined> {
+    try {
+      return await this._resolveAppBundlePath(params)
+    } catch {
+      return undefined
+    }
   }
 
   protected async _focusMacOsSessionByPid(params: { cwd: string; pid: number }): Promise<void> {
@@ -525,7 +617,7 @@ export class _SessionsService {
       return this._resolveTmuxClientRank(left) - this._resolveTmuxClientRank(right)
     })
 
-    return this._focusNextTmuxClient({ clientOwners: orderedOwners, cwd, index: 0 })
+    return this._focusNextTmuxClient({ clientOwners: orderedOwners, cwd, index: 0, sessionName })
   }
 
   protected _listTmuxClientTtys(params: { sessionName: string }): Promise<string[]> {
@@ -574,27 +666,35 @@ export class _SessionsService {
     clientOwners: SessionsTmuxClientOwner[]
     cwd: string
     index: number
+    sessionName: string
   }): Promise<boolean> {
-    const { clientOwners, cwd, index } = params
+    const { clientOwners, cwd, index, sessionName } = params
     const clientOwner = clientOwners[index]
 
     if (clientOwner === undefined) {
       return false
     }
 
-    if (await this._focusTmuxClientOwnerApp({ clientOwner, cwd })) {
+    if (await this._focusTmuxClientOwnerApp({ clientOwner, cwd, sessionName })) {
       return true
     }
 
-    return this._focusNextTmuxClient({ clientOwners, cwd, index: index + 1 })
+    return this._focusNextTmuxClient({ clientOwners, cwd, index: index + 1, sessionName })
   }
 
   protected async _focusTmuxClientOwnerApp(params: {
     clientOwner: SessionsTmuxClientOwner
     cwd: string
+    sessionName: string
   }): Promise<boolean> {
-    const { clientOwner, cwd } = params
+    const { clientOwner, cwd, sessionName } = params
     const { bundlePath, clientTty } = clientOwner
+
+    if (this._macOsService.isTmuxCompanionBundle({ bundlePath })) {
+      await this._focusTmuxCompanionSession({ sessionName })
+
+      return true
+    }
 
     if (!this._macOsService.isGhosttyBundle({ bundlePath })) {
       await this._activateAppBundle({ bundlePath })

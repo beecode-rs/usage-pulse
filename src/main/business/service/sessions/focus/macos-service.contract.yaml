@@ -27,3 +27,25 @@ methods:
         params:
           - bundlePath: /Applications/Ghostty.app
         result: false
+  isTmuxCompanionBundle:
+    terms:
+      # The stock tmux-companion bundle routes the tmux session switch through its focus api.
+      - constructorParams: []
+        params:
+          - bundlePath: /Applications/Tmux Companion.app
+        result: true
+      # A user-local install matches on basename alone.
+      - constructorParams: []
+        params:
+          - bundlePath: /Users/user/Applications/Tmux Companion.app
+        result: true
+      # A differently named dev build keeps the plain app activation.
+      - constructorParams: []
+        params:
+          - bundlePath: /Applications/Tmux Companion Dev.app
+        result: false
+      # Another terminal app is not the companion.
+      - constructorParams: []
+        params:
+          - bundlePath: /System/Applications/Utilities/Terminal.app
+        result: false
