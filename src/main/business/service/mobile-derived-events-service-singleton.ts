@@ -18,6 +18,7 @@ export class _MobileDerivedEventsService {
   protected _previousSessionsSnapshot: SessionSnapshot | undefined
   protected _previousSeverityByWindowKey = new Map<string, UsageSeverityLevel>()
   protected _previousStatusByTrackerId = new Map<string, UsageActivityStatus>()
+  protected _previousUsedPercentByWindowKey = new Map<string, number>()
   protected _subscriptions: { unsubscribe: () => void }[] = []
 
   constructor(
@@ -53,6 +54,7 @@ export class _MobileDerivedEventsService {
     this._previousSessionsSnapshot = undefined
     this._previousSeverityByWindowKey = new Map()
     this._previousStatusByTrackerId = new Map()
+    this._previousUsedPercentByWindowKey = new Map()
   }
 
   protected _seedPreviousSessionsSnapshot(): void {
@@ -128,6 +130,7 @@ export class _MobileDerivedEventsService {
     snapshot.providers.forEach((provider) => {
       this._processProviderErrorTransition({ provider })
       this._processProviderWindowLevels({ provider })
+      this._processProviderWindowResets({ provider })
     })
   }
 
@@ -182,6 +185,33 @@ export class _MobileDerivedEventsService {
       appEventBusSingleton().emit({
         payload: {
           reason: this._resolvePercentWarningReason({ level }),
+          trackerId: provider.trackerId,
+          trackerName: provider.trackerName,
+          usedPercent: window.usedPercent,
+          windowLabel: window.label,
+        },
+        type: AppEventType.USAGE_WARNING,
+      })
+    })
+  }
+
+  protected _processProviderWindowResets(params: { provider: ProviderSnapshot }): void {
+    const { provider } = params
+    const usageWindows = provider.usage ?? []
+
+    usageWindows.forEach((window) => {
+      const windowKey = `${provider.trackerId}:${window.label}`
+      const previousUsedPercent = this._previousUsedPercentByWindowKey.get(windowKey)
+
+      this._previousUsedPercentByWindowKey.set(windowKey, window.usedPercent)
+
+      if (previousUsedPercent === undefined || window.usedPercent >= previousUsedPercent) {
+        return
+      }
+
+      appEventBusSingleton().emit({
+        payload: {
+          reason: UsageWarningReasonMapper.USAGE_RESET,
           trackerId: provider.trackerId,
           trackerName: provider.trackerName,
           usedPercent: window.usedPercent,

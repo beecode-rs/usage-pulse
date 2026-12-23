@@ -8,6 +8,7 @@ import { sessionFinishedPulseService } from '#src/renderer/src/business/service/
 import { SessionSoundService } from '#src/renderer/src/business/service/session-sound-service'
 import { sessionsClientService } from '#src/renderer/src/business/service/sessions-client-service'
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
+import { usageResetService } from '#src/renderer/src/business/service/usage-reset-service'
 import { windowClientService } from '#src/renderer/src/business/service/window-client-service'
 import { AboutPage } from '#src/renderer/src/ui-component/about/page'
 import { AppShellFooter } from '#src/renderer/src/ui-component/app-shell/footer'
@@ -25,7 +26,7 @@ import { sideMenuPrefsUtil } from '#src/renderer/src/util/side-menu-prefs-util'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import type { SessionInfo, SessionSnapshot } from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
-import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
+import type { UsageSnapshot, UsageWindow } from '#src/shared/business/model/usage-model'
 import { sessionStatusTransitionService } from '#src/shared/business/service/session-status-transition-service'
 import { appTitleUtil } from '#src/shared/util/app-title-util'
 import { constant as sharedConstant } from '#src/shared/util/constant'
@@ -279,6 +280,7 @@ export const AppShell = (): ReactElement => {
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [usageSnapshot, setUsageSnapshot] = useState<UsageSnapshot | undefined>(undefined)
   const [usedPercent, setUsedPercent] = useState<number>(constant.development.defaultUsedPercent)
+  const lastUsageByTrackerIdRef = useRef<Record<string, UsageWindow[]>>({})
   const previousSessionsRef = useRef<SessionInfo[] | undefined>(undefined)
   const settingsRef = useRef<SettingsModel | undefined>(undefined)
 
@@ -305,9 +307,35 @@ export const AppShell = (): ReactElement => {
   }, [settings])
 
   useEffect(() => {
+    const playUsageResetSound = (params: { nextSnapshot: UsageSnapshot }): void => {
+      const { nextSnapshot } = params
+      const resetTrackerIds = usageResetService.resolveResetTrackerIds({
+        lastUsageByTrackerId: lastUsageByTrackerIdRef.current,
+        snapshot: nextSnapshot,
+      })
+
+      if (resetTrackerIds.length === 0) {
+        return
+      }
+
+      new SessionSoundService().playSessionSound({
+        soundId: sharedConstant.usageResetSound.defaultId,
+        volumePercent: settingsRef.current?.soundVolumePercent ?? sharedConstant.soundVolume.defaultPercent,
+      })
+    }
+
+    const handleUsageSnapshot = (nextSnapshot: UsageSnapshot): void => {
+      setUsageSnapshot(nextSnapshot)
+      playUsageResetSound({ nextSnapshot })
+      lastUsageByTrackerIdRef.current = usageResetService.resolveLastUsageByTrackerId({
+        lastUsageByTrackerId: lastUsageByTrackerIdRef.current,
+        snapshot: nextSnapshot,
+      })
+    }
+
     const loadUsageSnapshot = async (): Promise<void> => {
       try {
-        setUsageSnapshot(await usageClientService.getSnapshot())
+        handleUsageSnapshot(await usageClientService.getSnapshot())
       } catch {
         return
       }
@@ -315,11 +343,7 @@ export const AppShell = (): ReactElement => {
 
     void loadUsageSnapshot()
 
-    return usageClientService.subscribeToUsageUpdates({
-      onUpdate: (nextSnapshot) => {
-        setUsageSnapshot(nextSnapshot)
-      },
-    })
+    return usageClientService.subscribeToUsageUpdates({ onUpdate: handleUsageSnapshot })
   }, [])
 
   useEffect(() => {

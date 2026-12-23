@@ -464,7 +464,7 @@ export class _UsagePollService {
 
     const cycleStartedAt = this._snapshotByTrackerId.get(tracker.id)?.fetchedAt
 
-    if (cycleStartedAt === undefined || this._calcResumeDelayMs({ cycleStartedAt, tracker }) <= 0) {
+    if (cycleStartedAt === undefined || this._resolveNextPollAt({ cycleStartedAt, tracker }) <= Date.now()) {
       await this.refreshTracker({ trackerId: tracker.id })
 
       return
@@ -474,14 +474,37 @@ export class _UsagePollService {
     appEventBusSingleton().emit({ payload: this._buildSnapshot(), type: AppEventType.USAGE_SNAPSHOT })
   }
 
-  protected _calcResumeDelayMs(params: { cycleStartedAt: number; tracker: TrackerConfig }): number {
-    const { cycleStartedAt, tracker } = params
+  protected _resolveNextPollAt(params: {
+    cycleStartedAt: number
+    nextPollDelayMs?: number
+    tracker: TrackerConfig
+  }): number {
+    const { cycleStartedAt, nextPollDelayMs, tracker } = params
     const refreshIntervalMs = this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({
       evaluatedAt: cycleStartedAt,
       tracker,
     })
+    const periodicPollAt = cycleStartedAt + (nextPollDelayMs ?? refreshIntervalMs)
+    const resetPollAt = this._resolveFiveHourResetPollAt({ trackerId: tracker.id })
 
-    return cycleStartedAt + refreshIntervalMs - Date.now()
+    if (resetPollAt === undefined || resetPollAt <= cycleStartedAt) {
+      return periodicPollAt
+    }
+
+    return Math.min(periodicPollAt, resetPollAt)
+  }
+
+  protected _resolveFiveHourResetPollAt(params: { trackerId: string }): number | undefined {
+    const { trackerId } = params
+    const fiveHourWindow = this._snapshotByTrackerId.get(trackerId)?.usage?.find((usageWindow) => {
+      return usageWindow.windowMs === sharedConstant.fiveHourWindowMs
+    })
+
+    if (fiveHourWindow?.resetAt === undefined) {
+      return undefined
+    }
+
+    return fiveHourWindow.resetAt + constant.usagePoll.fiveHourResetPollDelayMs
   }
 
   protected _persistSnapshots(): void {
@@ -754,13 +777,9 @@ export class _UsagePollService {
     const { cycleStartedAt, nextPollDelayMs, tracker } = params
     this._cancelTrackerTimer({ trackerId: tracker.id })
 
-    const refreshIntervalMs = this._trackerRefreshIntervalService.resolveActiveRefreshIntervalMs({
-      evaluatedAt: cycleStartedAt,
-      tracker,
-    })
-    const nextPollAt = cycleStartedAt + (nextPollDelayMs ?? refreshIntervalMs)
+    const nextPollAt = this._resolveNextPollAt({ cycleStartedAt, nextPollDelayMs, tracker })
     const delayMs = Math.max(nextPollAt - Date.now(), 0)
-    this._cycleRefreshIntervalMsByTrackerId.set(tracker.id, nextPollDelayMs ?? refreshIntervalMs)
+    this._cycleRefreshIntervalMsByTrackerId.set(tracker.id, nextPollAt - cycleStartedAt)
     this._nextPollAtByTrackerId.set(tracker.id, nextPollAt)
 
     const timer = setTimeout(() => {

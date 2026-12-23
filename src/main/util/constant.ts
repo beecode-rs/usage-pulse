@@ -388,6 +388,7 @@ end tell`,
     installStderrTailMaxLength: 2048,
   },
   usagePoll: {
+    fiveHourResetPollDelayMs: 30_000,
     transientRetryDelaysMs: [30_000, 60_000, 120_000],
     transientRetryMinStatus: 500,
     transientRetryStatuses: [429],

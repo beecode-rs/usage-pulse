@@ -344,7 +344,8 @@ methods:
             trackerName: Claude
             usedPercent: 96
             windowLabel: 5h window
-      # A downward crossing (96 then 60 percent) emits nothing.
+      # Usage that reads lower than before (98 then 5 percent) means the limit was
+      # reset and emits one USAGE_RESET warning with the new percent.
       - params:
           - snapshots:
               - providers:
@@ -355,7 +356,7 @@ methods:
                     trackerName: Claude
                     usage:
                       - label: 5h window
-                        usedPercent: 96
+                        usedPercent: 98
               - providers:
                   - fetchedAt: 1726000001000
                     providerId: claude
@@ -364,8 +365,86 @@ methods:
                     trackerName: Claude
                     usage:
                       - label: 5h window
-                        usedPercent: 60
-        result: []
+                        usedPercent: 5
+        result:
+          - reason: usage-reset
+            trackerId: tracker-main
+            trackerName: Claude
+            usedPercent: 5
+            windowLabel: 5h window
+      # A reset counts below the severity levels too, and the repeated snapshot (the
+      # poll service emits one per state change) does not emit it again.
+      - params:
+          - snapshots:
+              - providers:
+                  - fetchedAt: 1726000000000
+                    providerId: claude
+                    status: OK
+                    trackerId: tracker-main
+                    trackerName: Claude
+                    usage:
+                      - label: 5h window
+                        usedPercent: 40
+              - providers:
+                  - fetchedAt: 1726000001000
+                    providerId: claude
+                    status: OK
+                    trackerId: tracker-main
+                    trackerName: Claude
+                    usage:
+                      - label: 5h window
+                        usedPercent: 0
+              - providers:
+                  - fetchedAt: 1726000001000
+                    providerId: claude
+                    status: OK
+                    trackerId: tracker-main
+                    trackerName: Claude
+                    usage:
+                      - label: 5h window
+                        usedPercent: 0
+        result:
+          - reason: usage-reset
+            trackerId: tracker-main
+            trackerName: Claude
+            usedPercent: 0
+            windowLabel: 5h window
+      # A failed read between the two carries no usage and does not hide the reset.
+      - params:
+          - snapshots:
+              - providers:
+                  - fetchedAt: 1726000000000
+                    providerId: claude
+                    status: OK
+                    trackerId: tracker-main
+                    trackerName: Claude
+                    usage:
+                      - label: 5h window
+                        usedPercent: 98
+              - providers:
+                  - fetchedAt: 1726000001000
+                    providerId: claude
+                    status: ERROR
+                    trackerId: tracker-main
+                    trackerName: Claude
+              - providers:
+                  - fetchedAt: 1726000002000
+                    providerId: claude
+                    status: OK
+                    trackerId: tracker-main
+                    trackerName: Claude
+                    usage:
+                      - label: 5h window
+                        usedPercent: 5
+        result:
+          - reason: provider-error
+            trackerId: tracker-main
+            trackerName: Claude
+          - reason: usage-reset
+            trackerId: tracker-main
+            trackerName: Claude
+            usedPercent: 5
+            windowLabel: 5h window
       # A tracker transitioning from OK to ERROR emits one PROVIDER_ERROR warning
       # carrying the snapshot errorMessage.
       - params:

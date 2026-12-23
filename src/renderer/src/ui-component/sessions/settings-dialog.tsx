@@ -207,8 +207,8 @@ export const SessionsSettingsDialog = (props: { onClose: () => void; onSaved: ()
               value={soundVolumePercent}
             />
             <span className="settings-hint">
-              Loudness of both sounds, between {String(constant.soundVolume.minPercent)} and{' '}
-              {String(constant.soundVolume.maxPercent)} percent. Use the play buttons to preview each sound.
+              Loudness of these sounds and of the usage reset sound, between {String(constant.soundVolume.minPercent)}{' '}
+              and {String(constant.soundVolume.maxPercent)} percent. Use the play buttons to preview each sound.
             </span>
           </div>
         </fieldset>

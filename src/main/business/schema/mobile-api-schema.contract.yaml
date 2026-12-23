@@ -5,7 +5,7 @@
 # The ws message schema is a discriminated union on `type`: each of the six
 # variants parses from its JSON form (state carries usage plus sessions, with
 # sessions null before the first sessions poll completes; usage-warning carries
-# either the percent pair for the two percent reasons or errorMessage for
+# either the percent pair for the three percent reasons or errorMessage for
 # provider-error). Sessions carry a provider (claude-code or opencode); pid is
 # optional because OpenCode sessions expose none, and an OpenCode session can
 # stack its active subagents: ownStatus holds the root's own status while the
@@ -339,6 +339,26 @@ methods:
               reason: provider-error
               trackerId: tracker-2
               trackerName: z.ai
+          success: true
+      # --- usage-warning variant, usage-reset carries the new percent ---
+      - params:
+          - message:
+              type: usage-warning
+              warning:
+                reason: usage-reset
+                trackerId: tracker-1
+                trackerName: Claude
+                usedPercent: 5
+                windowLabel: 5-hour window
+        result:
+          data:
+            type: usage-warning
+            warning:
+              reason: usage-reset
+              trackerId: tracker-1
+              trackerName: Claude
+              usedPercent: 5
+              windowLabel: 5-hour window
           success: true
       # --- heartbeat variant ---
       - params:

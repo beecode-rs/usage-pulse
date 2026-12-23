@@ -648,6 +648,43 @@ class SeededSnapshotUsagePollService extends ProbeUsagePollService {
   }
 }
 
+// Every poll reports the same 5-hour reset time, also after it passed, like a
+// provider that is late to open the next window.
+class FiveHourResetProbeUsagePollService extends SeededSnapshotUsagePollService {
+  protected readonly _resetAt: number
+
+  constructor(params: { resetAt: number }) {
+    super()
+    this._resetAt = params.resetAt
+  }
+
+  protected override async _pollTracker(params: { tracker: TrackerConfig }): Promise<TrackerPollResult> {
+    const pollResult = await super._pollTracker(params)
+
+    return { ...pollResult, snapshot: { ...pollResult.snapshot, usage: this._resolveUsage() } }
+  }
+
+  override seedSnapshot(params: { fetchedAt: number }): void {
+    super.seedSnapshot(params)
+    const snapshot = this._snapshotByTrackerId.get('scenario-tracker')
+
+    if (snapshot !== undefined) {
+      this._snapshotByTrackerId.set('scenario-tracker', { ...snapshot, usage: this._resolveUsage() })
+    }
+  }
+
+  protected _resolveUsage(): UsageWindow[] {
+    return [
+      {
+        label: '5-hour window',
+        resetAt: this._resetAt,
+        usedPercent: 98,
+        windowMs: constant.fiveHourWindowMs,
+      },
+    ]
+  }
+}
+
 export const usagePollServiceContractHarness = {
   async accessTokenErrorPollCounts(params: { intervalMs: number }): Promise<{
     errorMessage: string
@@ -793,6 +830,49 @@ export const usagePollServiceContractHarness = {
 
       return [afterStart, afterFirstDevice, afterFreshRemainder, afterFullInterval]
     } finally {
+      service.disposeSubscriptions()
+      service.stop()
+      fetchSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  },
+
+  async fiveHourResetPollTimes(params: {
+    advanceMs: number
+    intervalMs: number
+    resetInMs: number
+    seededAgeMs?: number
+  }): Promise<{ pollTimesMs: number[]; reportedIntervalMs: number }> {
+    const { advanceMs, intervalMs, resetInMs, seededAgeMs } = params
+    const startedAt = 100_000_000
+    const settings = resolveScenarioSettings({ intervalMs })
+    const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    const service = new FiveHourResetProbeUsagePollService({ resetAt: startedAt + resetInMs })
+    const pollTimes = new Set<number>()
+    const observation = appEventBusSingleton().subscribe({
+      listener: (snapshot) => {
+        if (snapshot.providers[0]?.isRefreshing === true) {
+          pollTimes.add(Date.now() - startedAt)
+        }
+      },
+      type: AppEventType.USAGE_SNAPSHOT,
+    })
+
+    try {
+      if (seededAgeMs !== undefined) {
+        service.seedSnapshot({ fetchedAt: startedAt - seededAgeMs })
+      }
+
+      emitConnectedDevices({ count: 1 })
+      await service.start()
+      const reportedIntervalMs = service.getSnapshot().providers[0]?.refreshIntervalMs ?? -1
+      await advanceScenarioMs({ ms: advanceMs })
+
+      return { pollTimesMs: [...pollTimes], reportedIntervalMs }
+    } finally {
+      observation.unsubscribe()
       service.disposeSubscriptions()
       service.stop()
       fetchSpy.mockRestore()

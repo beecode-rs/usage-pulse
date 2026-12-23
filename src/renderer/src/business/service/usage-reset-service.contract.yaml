@@ -1,0 +1,73 @@
+# Contract for usageResetService, which notices that a usage limit was reset.
+# A tracker was reset when any of its usage windows (matched by label) reads lower
+# than the last known value of that window. A lower value implies the last one was
+# above 0. resolveLastUsageByTrackerId keeps the last known usage through reads that
+# carry none (an error card), and drops trackers that left the snapshot.
+subject: usageResetService
+module: ./usage-reset-service.js
+subjectType: function
+methods:
+  resolveResetTrackerIds:
+    terms:
+      # The reset itself: 98% before, 5% now.
+      - params:
+          - lastUsageByTrackerId: { t1: [{ label: 5-hour window, usedPercent: 98 }] }
+            snapshot:
+              providers:
+                - { providerId: claude, status: OK, trackerId: t1, trackerName: A, usage: [{ label: 5-hour window, usedPercent: 5 }] }
+        result: [t1]
+      # Rising and unchanged usage is no reset, 0% staying 0% included.
+      - params:
+          - lastUsageByTrackerId:
+              t1: [{ label: 5-hour window, usedPercent: 5 }]
+              t2: [{ label: 5-hour window, usedPercent: 40 }]
+              t3: [{ label: 5-hour window, usedPercent: 0 }]
+            snapshot:
+              providers:
+                - { providerId: claude, status: OK, trackerId: t1, trackerName: A, usage: [{ label: 5-hour window, usedPercent: 6 }] }
+                - { providerId: claude, status: OK, trackerId: t2, trackerName: B, usage: [{ label: 5-hour window, usedPercent: 40 }] }
+                - { providerId: claude, status: OK, trackerId: t3, trackerName: C, usage: [{ label: 5-hour window, usedPercent: 0 }] }
+        result: []
+      # The first read has nothing to compare with.
+      - params:
+          - lastUsageByTrackerId: {}
+            snapshot:
+              providers:
+                - { providerId: claude, status: OK, trackerId: t1, trackerName: A, usage: [{ label: 5-hour window, usedPercent: 5 }] }
+        result: []
+      # A failed read carries no usage and is no reset.
+      - params:
+          - lastUsageByTrackerId: { t1: [{ label: 5-hour window, usedPercent: 98 }] }
+            snapshot:
+              providers:
+                - { providerId: claude, status: ERROR, trackerId: t1, trackerName: A }
+        result: []
+      # Windows are compared by label: only the weekly one was reset here.
+      - params:
+          - lastUsageByTrackerId:
+              t1: [{ label: 5-hour window, usedPercent: 10 }, { label: Weekly, usedPercent: 80 }]
+            snapshot:
+              providers:
+                - providerId: claude
+                  status: OK
+                  trackerId: t1
+                  trackerName: A
+                  usage: [{ label: Weekly, usedPercent: 0 }, { label: 5-hour window, usedPercent: 12 }]
+        result: [t1]
+  resolveLastUsageByTrackerId:
+    terms:
+      # Fresh usage replaces the last one, a failed read keeps it, a removed tracker
+      # is dropped and a tracker that was never read stays absent.
+      - params:
+          - lastUsageByTrackerId:
+              t1: [{ label: 5-hour window, usedPercent: 98 }]
+              t2: [{ label: 5-hour window, usedPercent: 70 }]
+              t3: [{ label: 5-hour window, usedPercent: 30 }]
+            snapshot:
+              providers:
+                - { providerId: claude, status: OK, trackerId: t1, trackerName: A, usage: [{ label: 5-hour window, usedPercent: 5 }] }
+                - { providerId: claude, status: ERROR, trackerId: t2, trackerName: B }
+                - { providerId: claude, status: PENDING, trackerId: t4, trackerName: D }
+        result:
+          t1: [{ label: 5-hour window, usedPercent: 5 }]
+          t2: [{ label: 5-hour window, usedPercent: 70 }]

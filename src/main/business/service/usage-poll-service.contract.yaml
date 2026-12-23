@@ -86,6 +86,46 @@ methods:
           lastAccessToken: stale-access-token
           outcomeErrorMessage: ''
           refreshCommandUsed: ''
+  fiveHourResetPollTimes:
+    terms:
+      # Polled at 0 with a 20 minute interval and a reset in 8 minutes: the next poll
+      # comes 30 seconds after the reset, and the interval counts on from there. The
+      # provider still reports the old reset time, which must not poll again early.
+      - params:
+          - advanceMs: 1800000
+            intervalMs: 1200000
+            resetInMs: 480000
+        result:
+          pollTimesMs: [0, 510000, 1710000]
+          reportedIntervalMs: 510000
+      # A reset later than the next periodic poll leaves that poll alone; the cycle
+      # that contains the reset is the one cut short.
+      - params:
+          - advanceMs: 1600000
+            intervalMs: 1200000
+            resetInMs: 1500000
+        result:
+          pollTimesMs: [0, 1200000, 1530000]
+          reportedIntervalMs: 1200000
+      # Resuming after the reset passed polls at once, though the interval has not
+      # elapsed: last read 10 minutes ago, reset 1 minute ago.
+      - params:
+          - advanceMs: 0
+            intervalMs: 1200000
+            resetInMs: -60000
+            seededAgeMs: 600000
+        result:
+          pollTimesMs: [0]
+          reportedIntervalMs: 1200000
+      # Resuming before the reset schedules the remainder up to the reset poll.
+      - params:
+          - advanceMs: 90000
+            intervalMs: 1200000
+            resetInMs: 60000
+            seededAgeMs: 600000
+        result:
+          pollTimesMs: [90000]
+          reportedIntervalMs: 690000
   refreshIntervalByWorkHoursCheckpoints:
     terms:
       # The tracker works 10:00 to 18:00 with a short work hours interval and a longer
