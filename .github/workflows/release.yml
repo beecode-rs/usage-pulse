@@ -4,7 +4,16 @@ on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      mac_runner:
+        description: Runner label for the macOS build job
+        type: choice
+        options:
+          - beecode-mac
+          - macos-latest
+          - macos-26-intel
+        default: beecode-mac
 
 permissions:
   contents: write
@@ -29,9 +38,11 @@ jobs:
       - run: pnpm lint
       - run: pnpm test:contract
 
+  # Runs on the organization's self-hosted Mac (label beecode-mac). Pick a hosted
+  # label in the manual run input when the Mac is offline.
   build-mac:
     needs: quality
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac_runner || 'beecode-mac' }}
     timeout-minutes: 30
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -41,7 +52,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: pnpm
+          # the self-hosted Mac keeps its pnpm store between runs
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
       - run: pnpm install --frozen-lockfile
       - name: Assert tag matches package.json version
         if: startsWith(github.ref, 'refs/tags/')
