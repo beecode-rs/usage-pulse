@@ -210,6 +210,9 @@ export const constant = {
     fastNowTickIntervalMs: 1000,
     nowTickIntervalMs: 30_000,
   },
+  usageMeter: {
+    quotaWindowLabels: ['MCP quota', 'Weekly'],
+  },
   usagePace: {
     maxStepCount: 5,
     minDriftPercent: 10,

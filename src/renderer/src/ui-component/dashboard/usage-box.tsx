@@ -5,6 +5,7 @@ import { MenuStatusService } from '#src/renderer/src/business/service/menu-statu
 import { usageActivityStatusService } from '#src/renderer/src/business/service/usage-activity-status-service'
 import { usageRemoteTrackerService } from '#src/renderer/src/business/service/usage-remote-tracker-service'
 import { UsageStalenessService } from '#src/renderer/src/business/service/usage-staleness-service'
+import { UsageWindowService } from '#src/renderer/src/business/service/usage-window-service'
 import { ZaiPeakService } from '#src/renderer/src/business/service/zai-peak-service'
 import { PeakIcon } from '#src/renderer/src/ui-component/icon/peak-icon'
 import { ProviderIcon } from '#src/renderer/src/ui-component/provider/icon'
@@ -13,6 +14,7 @@ import { UsageDashboardRefreshProgressBar } from '#src/renderer/src/ui-component
 import { UsageDashboardRemoteBadge } from '#src/renderer/src/ui-component/usage-dashboard/remote-badge'
 import { UsageDashboardTriggerButton } from '#src/renderer/src/ui-component/usage-dashboard/trigger-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
+import { UsageDashboardWindowToggleButton } from '#src/renderer/src/ui-component/usage-dashboard/window-toggle-button'
 import { constant } from '#src/renderer/src/util/constant'
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import { UsagePaceUtil } from '#src/renderer/src/util/usage-pace-util'
@@ -70,6 +72,7 @@ export const DashboardUsageBox = (props: {
     triggerCommand,
     triggerResult,
   } = props
+  const [isQuotaSelected, setIsQuotaSelected] = useState(false)
   const [now, setNow] = useState((): number => {
     return Date.now()
   })
@@ -84,7 +87,12 @@ export const DashboardUsageBox = (props: {
     }
   }, [])
 
-  const fiveHourWindow = (providerSnapshot.usage ?? [])[0]
+  const windowPanes = new UsageWindowService().resolveWindowPanes({
+    isQuotaSelected,
+    usageWindows: providerSnapshot.usage ?? [],
+  })
+  const { hasBothPanes, quotaWindows, sessionWindows, visibleWindows } = windowPanes
+  const selectedWindow = visibleWindows[0]
   const trackerTriggerService = new TrackerTriggerService()
   const isTriggerOk = trackerTriggerService.isOk({ triggerResult })
   const triggerErrorMessage = usageRemoteTrackerService.resolveTriggerErrorMessage({
@@ -105,9 +113,9 @@ export const DashboardUsageBox = (props: {
 
   const isWindowWarning = new MenuStatusService().isWindowWarning({
     now,
-    resetAt: fiveHourWindow?.resetAt,
-    usedPercent: fiveHourWindow?.usedPercent ?? 0,
-    windowMs: fiveHourWindow?.windowMs ?? usageResetUtil.fiveHourWindowMs,
+    resetAt: selectedWindow?.resetAt,
+    usedPercent: selectedWindow?.usedPercent ?? 0,
+    windowMs: selectedWindow?.windowMs ?? usageResetUtil.fiveHourWindowMs,
   })
   const isSnapshotStale = new UsageStalenessService().isSnapshotStale({
     nowMs: now,
@@ -203,7 +211,7 @@ export const DashboardUsageBox = (props: {
 
   const renderResetBar = (params: { paceFillColor?: string; windowMs: number }): ReactElement => {
     const { paceFillColor, windowMs } = params
-    const resetAt = fiveHourWindow?.resetAt
+    const resetAt = selectedWindow?.resetAt
 
     if (resetAt === undefined) {
       return (
@@ -232,15 +240,15 @@ export const DashboardUsageBox = (props: {
   }
 
   const renderBars = (): ReactElement | undefined => {
-    if (providerSnapshot.status !== UsageActivityStatus.OK || fiveHourWindow === undefined) {
+    if (providerSnapshot.status !== UsageActivityStatus.OK || selectedWindow === undefined) {
       return undefined
     }
 
-    const windowMs = fiveHourWindow.windowMs ?? usageResetUtil.fiveHourWindowMs
+    const windowMs = selectedWindow.windowMs ?? usageResetUtil.fiveHourWindowMs
     const paceFillColor = new UsagePaceUtil().resolvePaceColor({
       now,
-      resetAt: fiveHourWindow.resetAt,
-      usedPercent: fiveHourWindow.usedPercent,
+      resetAt: selectedWindow.resetAt,
+      usedPercent: selectedWindow.usedPercent,
       windowMs,
     })
 
@@ -250,11 +258,11 @@ export const DashboardUsageBox = (props: {
           ariaLabel={`${providerSnapshot.trackerName} usage`}
           fillColor={paceFillColor}
           label="Usage"
-          percent={fiveHourWindow.usedPercent}
+          percent={selectedWindow.usedPercent}
           valueText={usageWindowUtil.resolveValueText({
-            totalAmount: fiveHourWindow.totalAmount,
-            usedAmount: fiveHourWindow.usedAmount,
-            usedPercent: fiveHourWindow.usedPercent,
+            totalAmount: selectedWindow.totalAmount,
+            usedAmount: selectedWindow.usedAmount,
+            usedPercent: selectedWindow.usedPercent,
           })}
         />
         {renderResetBar({ paceFillColor, windowMs })}
@@ -287,7 +295,17 @@ export const DashboardUsageBox = (props: {
           {renderPeakPill()}
         </div>
         <div className="dashboard-usage-box-header-actions">
-          {fiveHourWindow !== undefined && <span className="dashboard-usage-box-window">{fiveHourWindow.label}</span>}
+          {selectedWindow !== undefined && <span className="dashboard-usage-box-window">{selectedWindow.label}</span>}
+          {hasBothPanes && (
+            <UsageDashboardWindowToggleButton
+              isQuotaSelected={isQuotaSelected}
+              onClick={() => {
+                setIsQuotaSelected(!isQuotaSelected)
+              }}
+              quotaOptionLabel={quotaWindows[0]?.label ?? ''}
+              sessionOptionLabel={sessionWindows[0]?.label ?? ''}
+            />
+          )}
           <UsageDashboardTriggerButton
             command={triggerCommand}
             isOk={isTriggerOk}

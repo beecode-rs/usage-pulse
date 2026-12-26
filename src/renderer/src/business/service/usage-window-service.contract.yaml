@@ -1,0 +1,100 @@
+# Contract for UsageWindowService.resolveWindowPanes, the split behind the
+# window toggle of the dashboard usage box (the mobile app makes the same split
+# in its usage tracker card). The windows of one tracker are split into two
+# panes: the quota pane holds the windows labelled Weekly or MCP quota, and the
+# session pane holds every other window (the 5-hour window). The toggle is
+# offered only when each pane has a window (hasBothPanes). The visible windows
+# are the selected pane whenever it has a window, and fall back to the other
+# pane otherwise, so a tracker never shows an empty card.
+subject: UsageWindowService
+module: ./usage-window-service.js
+subjectType: class
+constructor:
+  # A fresh instance carries no own fields, so it serializes as an empty object.
+  terms:
+    - params: []
+      result: {}
+methods:
+  resolveWindowPanes:
+    terms:
+      # Claude shape (5-hour window plus Weekly) with the session pane selected,
+      # the default: the 5-hour window shows and the toggle is offered.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: false
+            usageWindows:
+              - &fiveHourWindow { label: 5-hour window, usedPercent: 40 }
+              - &weeklyWindow { label: Weekly, usedPercent: 55 }
+        result:
+          hasBothPanes: true
+          quotaWindows: [*weeklyWindow]
+          sessionWindows: [*fiveHourWindow]
+          visibleWindows: [*fiveHourWindow]
+      # The same shape with the quota pane selected: Weekly shows.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: true
+            usageWindows: [*fiveHourWindow, *weeklyWindow]
+        result:
+          hasBothPanes: true
+          quotaWindows: [*weeklyWindow]
+          sessionWindows: [*fiveHourWindow]
+          visibleWindows: [*weeklyWindow]
+      # z.ai shape: MCP quota is the quota window.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: true
+            usageWindows:
+              - *fiveHourWindow
+              - &mcpQuotaWindow
+                { label: MCP quota, totalAmount: 1000, usedAmount: 250, usedPercent: 25 }
+        result:
+          hasBothPanes: true
+          quotaWindows: [*mcpQuotaWindow]
+          sessionWindows: [*fiveHourWindow]
+          visibleWindows: [*mcpQuotaWindow]
+      # A quota window that is missing (the response carries no weekly section)
+      # hides the toggle: only one pane is left, whatever is selected.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: true
+            usageWindows: [*fiveHourWindow]
+        result:
+          hasBothPanes: false
+          quotaWindows: []
+          sessionWindows: [*fiveHourWindow]
+          visibleWindows: [*fiveHourWindow]
+      # A quota-only tracker falls back to the quota pane when the session pane
+      # is selected but empty.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: false
+            usageWindows: [*weeklyWindow]
+        result:
+          hasBothPanes: false
+          quotaWindows: [*weeklyWindow]
+          sessionWindows: []
+          visibleWindows: [*weeklyWindow]
+      # A tracker without usage windows has nothing to show and no toggle.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: false
+            usageWindows: []
+        result:
+          hasBothPanes: false
+          quotaWindows: []
+          sessionWindows: []
+          visibleWindows: []
+      # The split goes by label: an unrecognized label is a session window, so a
+      # new provider's window shows by default instead of disappearing.
+      - constructorParams: []
+        params:
+          - isQuotaSelected: true
+            usageWindows:
+              - { label: Daily, usedPercent: 10 }
+              - *weeklyWindow
+        result:
+          hasBothPanes: true
+          quotaWindows: [*weeklyWindow]
+          sessionWindows: [{ label: Daily, usedPercent: 10 }]
+          visibleWindows: [*weeklyWindow]

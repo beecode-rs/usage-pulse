@@ -444,7 +444,8 @@ body {
   gap: 8px;
 }
 
-.provider-card-gear {
+.provider-card-gear,
+.provider-card-window-toggle {
   align-items: center;
   background: transparent;
   border: none;
@@ -455,9 +456,14 @@ body {
   padding: 4px;
 }
 
-.provider-card-gear:hover {
+.provider-card-gear:hover,
+.provider-card-window-toggle:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--ink-primary);
+}
+
+.provider-card-window-toggle.is-quota-selected {
+  color: var(--meter-accent);
 }
 
 .provider-card-refresh {
