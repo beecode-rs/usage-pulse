@@ -4,10 +4,26 @@
 // argv element — the remote command — and answers the claude agents query or
 // the opencode envelope), and the merged host result surfaces each provider's
 // ssh failure while merging whatever succeeded. The same fake ssh answers the
-// remote interrupt command (opencode api session.interrupt), so the interrupt
-// flow is covered end to end: the success path, the host failure that reaches
-// the caller as a wrapped message, and the two guards that reject before ssh
-// runs (a session id with shell characters, an unusable host url). The fake
+// remote hostname command with `remote-` and the destination it was called
+// for (`remote-box` for `ssh://box`), so two hosts answer differently; it
+// fails, prints an empty line, or prints a banner line and a blank line
+// before the hostname instead when USAGE_PULSE_SSH_HOSTNAME_MODE is `fail`,
+// `empty` or `banner`. The merge seams therefore also pin the machine
+// hostname stamped next to the host tagging: taken as the last non-empty
+// line of what the host printed, read once per host with its own timeout
+// and kept for the rest of the app run while the host stays configured,
+// each configured host stamped with its own hostname and never another's
+// while a local session keeps the one this computer stamped on it, pid-less
+// opencode sessions included, omitted without failing the poll when the
+// read fails or prints nothing (the sessions still tagged with their host
+// and the host left out of the unreachable ones), read again on a later
+// fetch after a failed read, when a host url changes under the same host id
+// or when a host that was gone is configured again. The same fake ssh
+// answers the remote interrupt command (opencode
+// api session.interrupt), so the interrupt flow is covered end to end: the
+// success path, the host failure that reaches the caller as a wrapped
+// message, and the two guards that reject before ssh runs (a session id with
+// shell characters, an unusable host url). The fake
 // ssh also records its argv (one blank-line separated group per invocation,
 // guarded by a mkdir lock so concurrent invocations cannot interleave)
 // when USAGE_PULSE_SSH_DUMP_ARGS points at a file, which pins the control
@@ -46,16 +62,22 @@ import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 
-import { _SessionsSshService } from '#src/main/business/service/sessions/ssh-service-singleton'
+import { _SessionsSshService, type SshTarget } from '#src/main/business/service/sessions/ssh-service-singleton'
 import { constant } from '#src/main/util/constant'
 import { osUtil } from '#src/main/util/os-util'
 import { OS } from '#src/shared/business/enum/os-enum'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
-import { type SessionInfo } from '#src/shared/business/model/session-model'
+import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
+import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import { type SshHostConfig } from '#src/shared/business/model/settings-model'
 
 const fakeSshScript = `#!/bin/sh
-for remoteCommand in "$@"; do :; done
+destination=''
+remoteCommand=''
+for sshArg in "$@"; do
+  destination="$remoteCommand"
+  remoteCommand="$sshArg"
+done
 if [ -n "$USAGE_PULSE_SSH_DUMP_ARGS" ]; then
   dumpLockDir="$USAGE_PULSE_SSH_DUMP_ARGS.lock"
   while ! mkdir "$dumpLockDir" 2>/dev/null; do
@@ -81,6 +103,22 @@ case " $* " in
     ;;
 esac
 case "$remoteCommand" in
+  hostname)
+    if [ "$USAGE_PULSE_SSH_HOSTNAME_MODE" = "fail" ]; then
+      printf '%s\\n' 'fake ssh: hostname exec failed' >&2
+      exit 1
+    fi
+    if [ "$USAGE_PULSE_SSH_HOSTNAME_MODE" = "empty" ]; then
+      printf '%s\\n' ''
+      exit 0
+    fi
+    if [ "$USAGE_PULSE_SSH_HOSTNAME_MODE" = "banner" ]; then
+      printf '%s\\n' 'Welcome to the build box' '' "remote-$destination"
+      exit 0
+    fi
+    printf '%s\\n' "remote-$destination"
+    exit 0
+    ;;
   *"claude agents"*)
     if [ -n "$USAGE_PULSE_SSH_CLAUDE_FAILURE" ]; then
       printf '%s\\n' 'fake ssh: claude agents exec failed' >&2
@@ -134,6 +172,12 @@ const sshHostFixture: SshHostConfig = {
   url: 'ssh://box',
 }
 
+const otherHostFixture: SshHostConfig = {
+  id: 'host-2',
+  isEnabled: true,
+  url: 'ssh://other-box',
+}
+
 // Read before any shim prepends the fake ssh, so a config dump reaches the
 // real ssh binary the developer or the CI runner has.
 const loadTimePath = process.env.PATH ?? ''
@@ -162,6 +206,23 @@ class TempControlSocketDirSessionsSshService extends _SessionsSshService {
   }
 }
 
+// Records the command and timeout of every ssh invocation the service makes,
+// so a test can count how often a host was asked for its machine hostname and
+// insist on the timeout each of those reads ran with.
+class RemoteCommandRecordingSessionsSshService extends TempControlSocketDirSessionsSshService {
+  readonly remoteCommands: { command: string; timeoutMs: number }[] = []
+
+  protected override _execSshCommand(params: {
+    command: string
+    target: SshTarget
+    timeoutMs: number
+  }): Promise<string> {
+    this.remoteCommands.push({ command: params.command, timeoutMs: params.timeoutMs })
+
+    return super._execSshCommand(params)
+  }
+}
+
 const claudeFailureMessage = "connecting to 'ssh://box' failed: fake ssh: claude agents exec failed"
 const interruptFailureMessage =
   "stopping the OpenCode session 'ses_op_remote' on 'ssh://box' failed: fake ssh: interrupt exec failed"
@@ -174,6 +235,67 @@ const resolveSessionIds = (sessions: SessionInfo[]): string[] => {
   })
 }
 
+const resolveMachineHostnames = (sessions: SessionInfo[]): (string | undefined)[] => {
+  return sessions.map((session) => {
+    return session.machineHostname
+  })
+}
+
+const hostnameOfBox = 'remote-box'
+const hostnameOfOtherBox = 'remote-other-box'
+const localMachineHostname = 'macbook-pro.local'
+
+const localSessionFixture: SessionInfo = {
+  cwd: '/local',
+  kind: 'main',
+  machineHostname: localMachineHostname,
+  name: 'claude-local',
+  pid: 4242,
+  provider: SessionProviderMapper.CLAUDE_CODE,
+  sessionId: 'cc-local',
+  startedAt: 2,
+  status: SessionStatusMapper.IDLE,
+}
+
+type SessionHostStamp = {
+  hostId: string | undefined
+  hostLabel: string | undefined
+  machineHostname: string | undefined
+}
+
+// Pairs every session with the host it was tagged with and the machine
+// hostname stamped on it, local sessions first and then by host id, so a test
+// can insist that no session carries the hostname of another machine.
+const resolveHostStamps = (sessions: SessionInfo[]): SessionHostStamp[] => {
+  return sessions
+    .map((session) => {
+      return {
+        hostId: session.hostId,
+        hostLabel: session.hostLabel,
+        machineHostname: session.machineHostname,
+      }
+    })
+    .sort((left, right) => {
+      return (left.hostId ?? '').localeCompare(right.hostId ?? '')
+    })
+}
+
+const resolveHostnameCommands = (service: RemoteCommandRecordingSessionsSshService): { timeoutMs: number }[] => {
+  return service.remoteCommands.filter((remoteCommand) => {
+    return remoteCommand.command === constant.sessions.ssh.remoteHostnameCommand
+  })
+}
+
+const resolveHostnameCommandCount = (service: RemoteCommandRecordingSessionsSshService): number => {
+  return resolveHostnameCommands(service).length
+}
+
+const expectNoMachineHostname = (sessions: SessionInfo[]): void => {
+  sessions.forEach((session) => {
+    expect(session).not.toHaveProperty('machineHostname')
+  })
+}
+
 const installSshShims = async () => {
   const binDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-bin-'))
   const controlSocketDir = await mkdtemp(join(tmpdir(), 'usage-pulse-ssh-control-'))
@@ -181,6 +303,7 @@ const installSshShims = async () => {
   const originalClaudeFailure = process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   const originalClaudeSubagents = process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
   const originalControlExitFailure = process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
+  const originalHostnameMode = process.env.USAGE_PULSE_SSH_HOSTNAME_MODE
   const originalInterruptFailure = process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   const originalOpencodeFailure = process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
@@ -191,6 +314,7 @@ const installSshShims = async () => {
   delete process.env.USAGE_PULSE_SSH_CLAUDE_FAILURE
   delete process.env.USAGE_PULSE_SSH_CLAUDE_SUBAGENTS
   delete process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
+  delete process.env.USAGE_PULSE_SSH_HOSTNAME_MODE
   delete process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE
   delete process.env.USAGE_PULSE_SSH_OPENCODE_FAILURE
 
@@ -212,6 +336,12 @@ const installSshShims = async () => {
         delete process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE
       } else {
         process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE = originalControlExitFailure
+      }
+
+      if (originalHostnameMode === undefined) {
+        delete process.env.USAGE_PULSE_SSH_HOSTNAME_MODE
+      } else {
+        process.env.USAGE_PULSE_SSH_HOSTNAME_MODE = originalHostnameMode
       }
 
       if (originalInterruptFailure === undefined) {
@@ -238,6 +368,9 @@ const installSshShims = async () => {
     },
     setControlExitFailure: () => {
       process.env.USAGE_PULSE_SSH_CONTROL_EXIT_FAILURE = 'true'
+    },
+    setHostnameMode: (mode: string) => {
+      process.env.USAGE_PULSE_SSH_HOSTNAME_MODE = mode
     },
     setInterruptFailure: () => {
       process.env.USAGE_PULSE_SSH_INTERRUPT_FAILURE = 'true'
@@ -289,6 +422,26 @@ const listMergedSessions = async (): Promise<{
   }
 }
 
+// Runs one remote fetch and its merge on the given service, so a test can
+// fetch several times from one instance and watch what that instance
+// remembers about a host id. The fetch skips the per-host result cache unless
+// a test asks to use it. The local sessions are the snapshot this computer
+// already stamped.
+const fetchMergedSnapshot = async (params: {
+  hosts: SshHostConfig[]
+  isResultCacheSkipped?: boolean
+  localSessions?: SessionInfo[]
+  service: _SessionsSshService
+}): Promise<SessionSnapshot> => {
+  const { hosts, isResultCacheSkipped = true, localSessions = [], service } = params
+  const remoteResults = await service.listRemoteSessions({ hosts, isCacheSkipped: isResultCacheSkipped })
+
+  return service.mergeSessionSnapshots({
+    localSnapshot: { fetchedAt: 0, sessions: localSessions, unreachableHosts: [] },
+    remoteResults,
+  })
+}
+
 describe('sessions ssh remote command', () => {
   it('requests the first hundred sessions from the remote daemon', () => {
     expect(constant.sessions.ssh.remoteOpenCodeSessionsCommand).toContain('opencode api GET "/api/session?limit=100"')
@@ -325,6 +478,167 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         expect(
           merged.sessions.every((session) => session.hostId === 'host-1' && session.hostLabel === 'ssh://box'),
         ).toBe(true)
+        expect(merged.sessions[1]?.pid).toBeUndefined()
+        expect(resolveMachineHostnames(merged.sessions)).toEqual(['remote-box', 'remote-box'])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('omits the machine hostname while still merging the sessions when the hostname read fails on the host', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setHostnameMode('fail')
+
+        const merged = await listMergedSessions()
+
+        expect(merged.errorMessage).toBeUndefined()
+        expect(merged.unreachableHostCount).toBe(0)
+        expect(resolveSessionIds(merged.sessions)).toEqual(['cc-remote', 'ses_op_remote'])
+        expect(resolveHostStamps(merged.sessions)).toEqual([
+          { hostId: 'host-1', hostLabel: 'ssh://box', machineHostname: undefined },
+          { hostId: 'host-1', hostLabel: 'ssh://box', machineHostname: undefined },
+        ])
+        expectNoMachineHostname(merged.sessions)
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('omits the machine hostname when the host prints an empty one', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setHostnameMode('empty')
+
+        const merged = await listMergedSessions()
+
+        expect(merged.errorMessage).toBeUndefined()
+        expect(merged.unreachableHostCount).toBe(0)
+        expect(resolveSessionIds(merged.sessions)).toEqual(['cc-remote', 'ses_op_remote'])
+        expectNoMachineHostname(merged.sessions)
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('keeps only the hostname when the host shell prints a banner before it', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setHostnameMode('banner')
+
+        const service = new RemoteCommandRecordingSessionsSshService()
+        const firstSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture], service })
+        const secondSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture], service })
+
+        expect(resolveHostnameCommandCount(service)).toBe(1)
+        expect(resolveMachineHostnames(firstSnapshot.sessions)).toEqual([hostnameOfBox, hostnameOfBox])
+        expect(resolveMachineHostnames(secondSnapshot.sessions)).toEqual([hostnameOfBox, hostnameOfBox])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('reads the machine hostname of each host once and keeps it for the rest of the app run', async () => {
+      const shim = await installSshShims()
+
+      try {
+        const service = new RemoteCommandRecordingSessionsSshService()
+        const firstSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture, otherHostFixture], service })
+        const secondSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture, otherHostFixture], service })
+        const hostnamesOfBothHosts = [hostnameOfBox, hostnameOfBox, hostnameOfOtherBox, hostnameOfOtherBox]
+
+        expect(resolveHostnameCommandCount(service)).toBe(2)
+        expect(resolveHostnameCommands(service).map((remoteCommand) => remoteCommand.timeoutMs)).toEqual([
+          constant.sessions.ssh.hostnameQueryTimeoutMs,
+          constant.sessions.ssh.hostnameQueryTimeoutMs,
+        ])
+        expect(resolveMachineHostnames(firstSnapshot.sessions).sort()).toEqual(hostnamesOfBothHosts)
+        expect(resolveMachineHostnames(secondSnapshot.sessions).sort()).toEqual(hostnamesOfBothHosts)
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it("gives each configured host its own machine hostname and keeps this computer's on local sessions", async () => {
+      const shim = await installSshShims()
+
+      try {
+        const snapshot = await fetchMergedSnapshot({
+          hosts: [sshHostFixture, otherHostFixture],
+          localSessions: [localSessionFixture],
+          service: new TempControlSocketDirSessionsSshService(),
+        })
+
+        expect(resolveHostStamps(snapshot.sessions)).toEqual([
+          { hostId: undefined, hostLabel: undefined, machineHostname: localMachineHostname },
+          { hostId: 'host-1', hostLabel: 'ssh://box', machineHostname: hostnameOfBox },
+          { hostId: 'host-1', hostLabel: 'ssh://box', machineHostname: hostnameOfBox },
+          { hostId: 'host-2', hostLabel: 'ssh://other-box', machineHostname: hostnameOfOtherBox },
+          { hostId: 'host-2', hostLabel: 'ssh://other-box', machineHostname: hostnameOfOtherBox },
+        ])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('reads the machine hostname of a host again on a later fetch after a failed read', async () => {
+      const shim = await installSshShims()
+
+      try {
+        shim.setHostnameMode('fail')
+        const service = new TempControlSocketDirSessionsSshService()
+        const failedSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture], service })
+
+        shim.setHostnameMode('ok')
+        const recoveredSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture], service })
+
+        expectNoMachineHostname(failedSnapshot.sessions)
+        expect(resolveMachineHostnames(recoveredSnapshot.sessions)).toEqual(['remote-box', 'remote-box'])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('reads the machine hostname again when a host url changes under the same host id', async () => {
+      const shim = await installSshShims()
+      const relocatedHostFixture: SshHostConfig = { ...sshHostFixture, url: 'ssh://other-box' }
+
+      try {
+        const service = new RemoteCommandRecordingSessionsSshService()
+        const firstSnapshot = await fetchMergedSnapshot({ hosts: [sshHostFixture], service })
+        const relocatedSnapshot = await fetchMergedSnapshot({ hosts: [relocatedHostFixture], service })
+
+        expect(resolveHostnameCommandCount(service)).toBe(2)
+        expect(resolveMachineHostnames(firstSnapshot.sessions)).toEqual([hostnameOfBox, hostnameOfBox])
+        expect(resolveMachineHostnames(relocatedSnapshot.sessions)).toEqual([hostnameOfOtherBox, hostnameOfOtherBox])
+      } finally {
+        await shim.restoreEnvironment()
+      }
+    })
+
+    it('forgets the machine hostname of a host with its cached result once the host is no longer configured', async () => {
+      const shim = await installSshShims()
+
+      try {
+        const service = new RemoteCommandRecordingSessionsSshService()
+        await fetchMergedSnapshot({ hosts: [sshHostFixture, otherHostFixture], service })
+        await fetchMergedSnapshot({ hosts: [otherHostFixture], service })
+        const refetchedSnapshot = await fetchMergedSnapshot({
+          hosts: [sshHostFixture, otherHostFixture],
+          isResultCacheSkipped: false,
+          service,
+        })
+        const hostnamesOfBothHosts = [hostnameOfBox, hostnameOfBox, hostnameOfOtherBox, hostnameOfOtherBox]
+
+        // Six commands set the two hosts up, two re-read the sessions of
+        // host-2 alone (its hostname is remembered), three read host-1 in
+        // full again and none touch host-2, whose result is still cached.
+        expect(service.remoteCommands).toHaveLength(11)
+        expect(resolveHostnameCommandCount(service)).toBe(3)
+        expect(resolveMachineHostnames(refetchedSnapshot.sessions).sort()).toEqual(hostnamesOfBothHosts)
       } finally {
         await shim.restoreEnvironment()
       }

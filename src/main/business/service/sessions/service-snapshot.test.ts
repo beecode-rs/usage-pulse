@@ -7,10 +7,15 @@
 //   to the real SessionsOpenCodeQueryService and the developer's live daemon
 // - the claude query failure still rejecting the snapshot even when opencode
 //   has sessions (claude error wins, opencode is best-effort)
+// - the machine hostname stamped on every local session (stubbed on the osUtil
+//   reader, so the tests read neither the real hostname nor depend on it):
+//   read once per app run, pid-less opencode sessions included, and omitted
+//   when the read yields nothing
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { SessionsServiceContractHarness } from '#src/main/business/service/sessions/__tests__/_service-singleton-contract-harness'
+import { osUtil } from '#src/main/util/os-util'
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo } from '#src/shared/business/model/session-model'
@@ -52,6 +57,23 @@ const resolveSessionIds = (sessions: SessionInfo[]): string[] => {
   return sessions.map((session) => {
     return session.sessionId
   })
+}
+
+const resolveMachineHostnames = (sessions: SessionInfo[]): (string | undefined)[] => {
+  return sessions.map((session) => {
+    return session.machineHostname
+  })
+}
+
+const localMachineHostname = 'macbook-pro.local'
+const hostnamesOfEverySession = [localMachineHostname, localMachineHostname, localMachineHostname]
+
+const createMergedLocalSessionsService = (): SessionsServiceContractHarness => {
+  const service = new SessionsServiceContractHarness()
+  service.macOsAgentsQueryStdout = claudeAgentsStdout
+  service.openCodeSessions = [openCodeSession({ name: 'opencode-beta', sessionId: 'op-beta' })]
+
+  return service
 }
 
 describe('SessionsService local snapshot merge [contract supplement]', () => {
@@ -131,5 +153,49 @@ describe('SessionsService local snapshot merge [contract supplement]', () => {
         updatedAt: 20,
       },
     ])
+  })
+
+  it("stamps this computer's machine hostname on every local session, pid-less opencode sessions included", async () => {
+    const hostnameSpy = vi.spyOn(osUtil, 'resolveLocalHostnameIfExists').mockReturnValue(localMachineHostname)
+
+    try {
+      const snapshot = await createMergedLocalSessionsService().listSessions()
+
+      expect(snapshot.sessions.map((session) => session.pid)).toEqual([4243, 4242, undefined])
+      expect(resolveMachineHostnames(snapshot.sessions)).toEqual(hostnamesOfEverySession)
+    } finally {
+      hostnameSpy.mockRestore()
+    }
+  })
+
+  it("reads this computer's machine hostname once per app run", async () => {
+    const hostnameSpy = vi.spyOn(osUtil, 'resolveLocalHostnameIfExists').mockReturnValue(localMachineHostname)
+
+    try {
+      const service = createMergedLocalSessionsService()
+      const firstSnapshot = await service.listSessions()
+      const secondSnapshot = await service.listSessions()
+
+      expect(hostnameSpy).toHaveBeenCalledTimes(1)
+      expect(resolveMachineHostnames(firstSnapshot.sessions)).toEqual(hostnamesOfEverySession)
+      expect(resolveMachineHostnames(secondSnapshot.sessions)).toEqual(hostnamesOfEverySession)
+    } finally {
+      hostnameSpy.mockRestore()
+    }
+  })
+
+  it("omits the machine hostname when this computer's hostname is unknown", async () => {
+    const hostnameSpy = vi.spyOn(osUtil, 'resolveLocalHostnameIfExists').mockReturnValue(undefined)
+
+    try {
+      const snapshot = await createMergedLocalSessionsService().listSessions()
+
+      expect(resolveSessionIds(snapshot.sessions)).toEqual(['cc-alpha', 'cc-zeta', 'op-beta'])
+      snapshot.sessions.forEach((session) => {
+        expect(session).not.toHaveProperty('machineHostname')
+      })
+    } finally {
+      hostnameSpy.mockRestore()
+    }
   })
 })

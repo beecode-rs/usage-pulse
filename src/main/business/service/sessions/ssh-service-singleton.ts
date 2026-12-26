@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 import { SessionsClaudeSubagentParserService } from '#src/main/business/service/sessions/claude-subagent-parser-service'
+import { sessionsMachineHostnameService } from '#src/main/business/service/sessions/machine-hostname-service'
 import { SessionsOpenCodeParserService } from '#src/main/business/service/sessions/opencode-parser-service'
 import { SessionsParserService } from '#src/main/business/service/sessions/parser-service'
 import { constant } from '#src/main/util/constant'
@@ -41,12 +42,19 @@ type SshHostCacheEntry = {
   result: SshHostFetchResult
 }
 
+type SshHostnameCacheEntry = {
+  fingerprint: string
+  hostname: string
+}
+
 export class _SessionsSshService {
   protected readonly _cacheById = new Map<string, SshHostCacheEntry>()
 
   protected readonly _destinationByControlSocketPath = new Map<string, string>()
 
   protected readonly _inFlightById = new Map<string, Promise<SshHostFetchResult>>()
+
+  protected readonly _machineHostnameByHostId = new Map<string, SshHostnameCacheEntry>()
 
   protected readonly _claudeSubagentParserService = new SessionsClaudeSubagentParserService()
 
@@ -76,8 +84,11 @@ export class _SessionsSshService {
   }): SessionSnapshot {
     const { localSnapshot, remoteResults } = params
     const remoteSessions = remoteResults.flatMap((remoteResult) => {
-      return remoteResult.sessions.map((session) => {
-        return { ...session, hostId: remoteResult.host.id, hostLabel: remoteResult.host.url }
+      return sessionsMachineHostnameService.stampSessions({
+        machineHostname: this._resolveHostMachineHostname({ host: remoteResult.host }),
+        sessions: remoteResult.sessions.map((session) => {
+          return { ...session, hostId: remoteResult.host.id, hostLabel: remoteResult.host.url }
+        }),
       })
     })
     const unreachableHosts: UnreachableHost[] = remoteResults
@@ -250,6 +261,7 @@ export class _SessionsSshService {
     const [claudeResult, openCodeResult] = await Promise.all([
       this._fetchHostClaudeResult({ host, target }),
       this._fetchHostOpenCodeSessions({ host, target }),
+      this._cacheHostMachineHostname({ host, target }),
     ])
 
     return {
@@ -308,6 +320,52 @@ export class _SessionsSshService {
         sessions: [],
       }
     }
+  }
+
+  protected async _cacheHostMachineHostname(params: { host: SshHostConfig; target: SshTarget }): Promise<void> {
+    const { host, target } = params
+
+    if (this._resolveHostMachineHostname({ host }) !== undefined) {
+      return
+    }
+
+    const machineHostname = await this._fetchHostMachineHostnameIfExists({ target })
+
+    if (machineHostname === undefined) {
+      return
+    }
+
+    this._machineHostnameByHostId.set(host.id, {
+      fingerprint: this._resolveHostFingerprint({ host }),
+      hostname: machineHostname,
+    })
+  }
+
+  protected async _fetchHostMachineHostnameIfExists(params: { target: SshTarget }): Promise<string | undefined> {
+    const { target } = params
+
+    try {
+      return osUtil.resolveHostname({
+        value: await this._execSshCommand({
+          command: constant.sessions.ssh.remoteHostnameCommand,
+          target,
+          timeoutMs: constant.sessions.ssh.hostnameQueryTimeoutMs,
+        }),
+      })
+    } catch {
+      return undefined
+    }
+  }
+
+  protected _resolveHostMachineHostname(params: { host: SshHostConfig }): string | undefined {
+    const { host } = params
+    const cacheEntry = this._machineHostnameByHostId.get(host.id)
+
+    if (cacheEntry?.fingerprint !== this._resolveHostFingerprint({ host })) {
+      return undefined
+    }
+
+    return cacheEntry.hostname
   }
 
   protected async _execSshCommand(params: { command: string; target: SshTarget; timeoutMs: number }): Promise<string> {
@@ -575,19 +633,34 @@ export class _SessionsSshService {
         return [host.id, host]
       }),
     )
-    const keptEntries = [...this._cacheById.entries()].filter(([hostId, cacheEntry]) => {
+    const keptResultEntries = this._resolveKeptCacheEntries({ cache: this._cacheById, hostsById })
+    const keptHostnameEntries = this._resolveKeptCacheEntries({
+      cache: this._machineHostnameByHostId,
+      hostsById,
+    })
+
+    this._cacheById.clear()
+    this._machineHostnameByHostId.clear()
+
+    keptResultEntries.forEach(([hostId, cacheEntry]) => {
+      this._cacheById.set(hostId, cacheEntry)
+    })
+    keptHostnameEntries.forEach(([hostId, cacheEntry]) => {
+      this._machineHostnameByHostId.set(hostId, cacheEntry)
+    })
+  }
+
+  protected _resolveKeptCacheEntries<TEntry extends { fingerprint: string }>(params: {
+    cache: ReadonlyMap<string, TEntry>
+    hostsById: ReadonlyMap<string, SshHostConfig>
+  }): [string, TEntry][] {
+    const { cache, hostsById } = params
+
+    return [...cache.entries()].filter(([hostId, cacheEntry]) => {
       const host = hostsById.get(hostId)
 
       return host !== undefined && this._resolveHostFingerprint({ host }) === cacheEntry.fingerprint
     })
-
-    this._cacheById.clear()
-
-    keptEntries.reduce((cache, [hostId, cacheEntry]) => {
-      cache.set(hostId, cacheEntry)
-
-      return cache
-    }, this._cacheById)
   }
 
   protected _resolveHostFingerprint(params: { host: SshHostConfig }): string {

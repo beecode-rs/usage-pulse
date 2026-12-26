@@ -6,6 +6,12 @@
 # SESSION_WAITING, or USAGE_WARNING delivery captured while the service was
 # running. The bus is a module singleton shared by every term in this file, so
 # each scenario stops the service and unsubscribes before returning.
+# The plain scenarios return the deliveries as objects, and the runner's result
+# matcher serializes a result behind a top-level key filter: every delivered
+# session or warning collapses to an empty shape, so those terms pin only how
+# many deliveries happened. A scenario whose name ends in Json hands the same
+# deliveries over as one key-sorted JSON string, which the matcher compares in
+# full, so its terms pin what a delivery carries.
 subject: mobileDerivedEventsServiceContractHarness
 module: ./__tests__/_mobile-derived-events-service-contract-harness.js
 subjectType: function
@@ -174,6 +180,60 @@ methods:
                     status: idle
                 unreachableHosts: []
         result: []
+  sessionFinishedDeliveriesJson:
+    terms:
+      # A SESSION_FINISHED delivery carries the session exactly as the snapshot
+      # held it, so every field the desktop stamped on it reaches the event
+      # untouched: a remote session keeps the machine hostname learned on its
+      # host next to its host tag, a local pid-less opencode session keeps the
+      # hostname of this computer.
+      - params:
+          - snapshots:
+              - fetchedAt: 1726000000000
+                sessions:
+                  - cwd: /home/user/other
+                    hostId: host-1
+                    hostLabel: ssh://box
+                    kind: claude-code
+                    machineHostname: studio-box
+                    name: session-a
+                    pid: 1234
+                    provider: claude-code
+                    sessionId: s-a
+                    startedAt: 1726000000000
+                    status: busy
+                  - cwd: /Users/milos/code/tmux-companion
+                    kind: ''
+                    machineHostname: macbook-pro.local
+                    name: Clean TUI clipboard copy plan
+                    provider: opencode
+                    sessionId: ses_opencode_1
+                    startedAt: 1797089000000
+                    status: busy
+                unreachableHosts: []
+              - fetchedAt: 1726000001000
+                sessions:
+                  - cwd: /home/user/other
+                    hostId: host-1
+                    hostLabel: ssh://box
+                    kind: claude-code
+                    machineHostname: studio-box
+                    name: session-a
+                    pid: 1234
+                    provider: claude-code
+                    sessionId: s-a
+                    startedAt: 1726000000000
+                    status: idle
+                  - cwd: /Users/milos/code/tmux-companion
+                    kind: ''
+                    machineHostname: macbook-pro.local
+                    name: Clean TUI clipboard copy plan
+                    provider: opencode
+                    sessionId: ses_opencode_1
+                    startedAt: 1797089000000
+                    status: idle
+                unreachableHosts: []
+        result: '[{"cwd":"/home/user/other","hostId":"host-1","hostLabel":"ssh://box","kind":"claude-code","machineHostname":"studio-box","name":"session-a","pid":1234,"provider":"claude-code","sessionId":"s-a","startedAt":1726000000000,"status":"idle"},{"cwd":"/Users/milos/code/tmux-companion","kind":"","machineHostname":"macbook-pro.local","name":"Clean TUI clipboard copy plan","provider":"opencode","sessionId":"ses_opencode_1","startedAt":1797089000000,"status":"idle"}]'
   sessionWaitingDeliveries:
     terms:
       # A session that was BUSY in the previous snapshot and WAITING in the current

@@ -32,6 +32,7 @@ export type SessionInfo = {
   hostId?: string
   hostLabel?: string
   kind: string
+  machineHostname?: string
   name: string
   ownStatus?: SessionStatusMapper
   pid?: number

@@ -10,14 +10,23 @@
 # optional because OpenCode sessions expose none, and an OpenCode session can
 # stack its active subagents: ownStatus holds the root's own status while the
 # subagents array holds one entry per subagent (agent, model, name, sessionId,
-# startedAt, status, optional updatedAt). The parseWsMessageJson method
-# projects the parsed message through the key-sorted JSON util so its terms
-# compare the nested fields fully; the plain parseWsMessage results collapse
-# to opaque shapes under the runner's top-level key filter. Anything else
-# fails: an
-# unknown type never matches a discriminator literal, a missing required
-# section fails, a wrong primitive for `at` fails, and enum fields (session
-# status, session provider, warning reason) reject values outside the enums.
+# startedAt, status, optional updatedAt). A session also carries
+# machineHostname, the OS hostname of the machine it runs on, whenever the
+# desktop knows it. The parseWsMessageJson method projects the parsed message
+# through the key-sorted JSON util so its terms compare the nested fields
+# fully; it is the only method here that can see that field, so one term per
+# message variant that carries a session (sessions-snapshot, state,
+# session-finished, session-waiting) pins that the key survives the parse
+# with its value and that a session without it keeps no key. The plain
+# parseWsMessage results collapse to opaque shapes under the runner's
+# top-level key filter, so an acceptance term there passes whether or not a
+# nested field survived. The one parseWsMessage term about the key pins what
+# that filter does show: the key is declared in the schema, so a non-string
+# machineHostname fails the parse instead of being stripped as an unknown
+# key. Anything else fails: an unknown type never matches a discriminator
+# literal, a missing required section fails, a wrong primitive for `at`
+# fails, and enum fields (session status, session provider, warning reason)
+# reject values outside the enums.
 subject: mobileApiSchemaContractHarness
 module: ./__tests__/_mobile-api-schema-contract-harness.js
 subjectType: function
@@ -444,8 +453,139 @@ methods:
                     trackerName: z.ai
         result:
           success: false
+      # A session machineHostname outside a string fails: the key is declared
+      # in the schema, so the parse does not strip it as an unknown key.
+      - params:
+          - message:
+              session:
+                cwd: /home/user/opencode
+                kind: ''
+                machineHostname: 42
+                name: build
+                provider: opencode
+                sessionId: ses_opencode_1
+                startedAt: 1699997000000
+                status: busy
+              type: session-finished
+        result:
+          success: false
   parseWsMessageJson:
     terms:
+      # machineHostname survives the parse on the sessions-snapshot variant, on
+      # every kind of session: a remote claude session (with pid), a local
+      # pid-less opencode session, and a remote session whose hostname the
+      # desktop never learned, which keeps no key at all.
+      - params:
+          - message:
+              sessions:
+                fetchedAt: 1797090000003
+                sessions:
+                  - cwd: /home/user/other
+                    hostId: host-1
+                    hostLabel: ssh://box
+                    kind: claude-code
+                    machineHostname: studio-box
+                    name: refactor
+                    pid: 456
+                    provider: claude-code
+                    sessionId: session-2
+                    startedAt: 1699998000000
+                    status: idle
+                  - cwd: /Users/milos/code/tmux-companion
+                    kind: ''
+                    machineHostname: macbook-pro.local
+                    name: Clean TUI clipboard copy plan
+                    provider: opencode
+                    sessionId: ses_opencode_1
+                    startedAt: 1797089000000
+                    status: busy
+                  - cwd: /home/user/project
+                    hostId: host-2
+                    hostLabel: ssh://far
+                    kind: main
+                    name: claude-far
+                    pid: 789
+                    provider: claude-code
+                    sessionId: session-3
+                    startedAt: 1699997000000
+                    status: busy
+                unreachableHosts: []
+              type: sessions-snapshot
+        result:
+          dataJson: '{"sessions":{"fetchedAt":1797090000003,"sessions":[{"cwd":"/home/user/other","hostId":"host-1","hostLabel":"ssh://box","kind":"claude-code","machineHostname":"studio-box","name":"refactor","pid":456,"provider":"claude-code","sessionId":"session-2","startedAt":1699998000000,"status":"idle"},{"cwd":"/Users/milos/code/tmux-companion","kind":"","machineHostname":"macbook-pro.local","name":"Clean TUI clipboard copy plan","provider":"opencode","sessionId":"ses_opencode_1","startedAt":1797089000000,"status":"busy"},{"cwd":"/home/user/project","hostId":"host-2","hostLabel":"ssh://far","kind":"main","name":"claude-far","pid":789,"provider":"claude-code","sessionId":"session-3","startedAt":1699997000000,"status":"busy"}],"unreachableHosts":[]},"type":"sessions-snapshot"}'
+          success: true
+      # machineHostname survives the parse on the session-finished variant: a
+      # session event delivers the session as it was stamped, here a remote
+      # claude session with the hostname learned on its host.
+      - params:
+          - message:
+              session:
+                cwd: /home/user/other
+                hostId: host-1
+                hostLabel: ssh://box
+                kind: claude-code
+                machineHostname: studio-box
+                name: refactor
+                pid: 456
+                provider: claude-code
+                sessionId: session-2
+                startedAt: 1699998000000
+                status: idle
+              type: session-finished
+        result:
+          dataJson: '{"session":{"cwd":"/home/user/other","hostId":"host-1","hostLabel":"ssh://box","kind":"claude-code","machineHostname":"studio-box","name":"refactor","pid":456,"provider":"claude-code","sessionId":"session-2","startedAt":1699998000000,"status":"idle"},"type":"session-finished"}'
+          success: true
+      # machineHostname survives the parse on the session-waiting variant too,
+      # on a local pid-less opencode session.
+      - params:
+          - message:
+              session:
+                cwd: /Users/milos/code/tmux-companion
+                kind: ''
+                machineHostname: macbook-pro.local
+                name: Clean TUI clipboard copy plan
+                provider: opencode
+                sessionId: ses_opencode_1
+                startedAt: 1797089000000
+                status: waiting
+              type: session-waiting
+        result:
+          dataJson: '{"session":{"cwd":"/Users/milos/code/tmux-companion","kind":"","machineHostname":"macbook-pro.local","name":"Clean TUI clipboard copy plan","provider":"opencode","sessionId":"ses_opencode_1","startedAt":1797089000000,"status":"waiting"},"type":"session-waiting"}'
+          success: true
+      # machineHostname survives the parse on the state variant, which carries
+      # the whole merged snapshot: a remote and a local session each keep the
+      # hostname of their own machine next to each other.
+      - params:
+          - message:
+              sessions:
+                fetchedAt: 1797090000004
+                sessions:
+                  - cwd: /home/user/other
+                    hostId: host-1
+                    hostLabel: ssh://box
+                    kind: claude-code
+                    machineHostname: studio-box
+                    name: refactor
+                    pid: 456
+                    provider: claude-code
+                    sessionId: session-2
+                    startedAt: 1699998000000
+                    status: idle
+                  - cwd: /Users/milos/code/tmux-companion
+                    kind: ''
+                    machineHostname: macbook-pro.local
+                    name: Clean TUI clipboard copy plan
+                    provider: opencode
+                    sessionId: ses_opencode_1
+                    startedAt: 1797089000000
+                    status: busy
+                unreachableHosts: []
+              type: state
+              usage:
+                providers: []
+        result:
+          dataJson: '{"sessions":{"fetchedAt":1797090000004,"sessions":[{"cwd":"/home/user/other","hostId":"host-1","hostLabel":"ssh://box","kind":"claude-code","machineHostname":"studio-box","name":"refactor","pid":456,"provider":"claude-code","sessionId":"session-2","startedAt":1699998000000,"status":"idle"},{"cwd":"/Users/milos/code/tmux-companion","kind":"","machineHostname":"macbook-pro.local","name":"Clean TUI clipboard copy plan","provider":"opencode","sessionId":"ses_opencode_1","startedAt":1797089000000,"status":"busy"}],"unreachableHosts":[]},"type":"state","usage":{"providers":[]}}'
+          success: true
       # A stacked OpenCode session survives the state variant with ownStatus
       # and every subagent field intact (including the optional updatedAt).
       - params:

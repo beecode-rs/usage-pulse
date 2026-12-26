@@ -72,6 +72,8 @@ The phone can also send a few tracker commands back: each usage card's menu offe
 
 Each session row on the phone carries the same per-session refresh button as the desktop (see [Active sessions](#active-sessions)). `POST /api/session/refresh` (an empty body) forces the fresh read that skips the SSH host cache and answers with the state once that read is done, so the phone can run the stuck check on the result; `POST /api/session/interrupt` (`{ hostId?, sessionId }`, without `hostId` for a session on this computer) stops an OpenCode session where it runs and answers with the state. The phone waits longer for these two than its usual five seconds, because a cache-skipping SSH read or a remote interrupt can take that long.
 
+Every session the phone receives also carries `machineHostname`, the OS hostname of the machine the session runs on (this computer's own hostname for local sessions, and for the sessions of a configured SSH host the last non-empty line the host prints for `hostname` run over SSH): a successful read is kept until the app quits or the host is removed or disabled, a failed or empty read leaves the field absent and is tried again on the next fetch of that host, and a host whose url is edited under the same id is read again.
+
 ## Remote desktops
 
 One desktop can monitor the usage trackers of other Usage Pulse desktops, so only one machine has to watch everything. In **Usage > Add tracker** pick **Remote desktop** and give it a unique name, the host or IP, the port, and the access key (the pairing token from the remote desktop's Mobile page). The remote desktop must have its mobile server enabled; **Test connection** checks the address and the key before you save.

@@ -63,6 +63,7 @@ const sessionInfoSchema = z.object({
   hostId: z.string().optional(),
   hostLabel: z.string().optional(),
   kind: z.string(),
+  machineHostname: z.string().optional(),
   name: z.string(),
   ownStatus: z.enum(SessionStatusMapper).optional(),
   pid: z.number().optional(),

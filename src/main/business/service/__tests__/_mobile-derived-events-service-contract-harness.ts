@@ -1,6 +1,7 @@
 import { AppEventType } from '#src/main/business/enum/app-event-type-enum'
 import { appEventBusSingleton } from '#src/main/business/service/app-event-bus-singleton'
 import { _MobileDerivedEventsService } from '#src/main/business/service/mobile-derived-events-service-singleton'
+import { sortedJsonUtil } from '#src/main/business/service/sessions/__tests__/_sorted-json-util'
 import { type UsageWarning } from '#src/shared/business/model/mobile-api-model'
 import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import { type UsageSnapshot } from '#src/shared/business/model/usage-model'
@@ -56,6 +57,12 @@ export const mobileDerivedEventsServiceContractHarness = {
     subscription.unsubscribe()
 
     return deliveries
+  },
+
+  sessionFinishedDeliveriesJson(params: { snapshots: SessionSnapshot[] }): string {
+    const deliveries = mobileDerivedEventsServiceContractHarness.sessionFinishedDeliveries(params)
+
+    return sortedJsonUtil.stringify({ value: deliveries })
   },
 
   sessionWaitingDeliveries(params: { snapshots: SessionSnapshot[] }): SessionInfo[] {

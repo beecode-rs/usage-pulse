@@ -15,6 +15,7 @@ import { SessionsFocusMacOsService } from '#src/main/business/service/sessions/f
 import { SessionsFocusTmuxCompanionService } from '#src/main/business/service/sessions/focus/tmux-companion-service'
 import { SessionsFocusTmuxLocateService } from '#src/main/business/service/sessions/focus/tmux-locate-service'
 import { SessionsFocusVsCodeService } from '#src/main/business/service/sessions/focus/vscode-service'
+import { sessionsMachineHostnameService } from '#src/main/business/service/sessions/machine-hostname-service'
 import { SessionsOpenCodeParserService } from '#src/main/business/service/sessions/opencode-parser-service'
 import { SessionsOpenCodeQueryService } from '#src/main/business/service/sessions/opencode-query-service'
 import { SessionsParserService } from '#src/main/business/service/sessions/parser-service'
@@ -38,6 +39,7 @@ export class _SessionsService {
   protected _inFlightSnapshot: Promise<SessionSnapshot> | undefined
   protected _isFocusSupportedCache: Promise<boolean> | undefined
   protected readonly _isWaylandSessionOverride: boolean | undefined
+  protected _machineHostnameCache: Promise<string | undefined> | undefined
   protected readonly _claudeQueryService = new SessionsClaudeQueryService()
   protected readonly _claudeSubagentParserService = new SessionsClaudeSubagentParserService()
   protected readonly _claudeSubagentQueryService = new SessionsClaudeSubagentQueryService()
@@ -772,15 +774,25 @@ export class _SessionsService {
     return trackedPromise
   }
 
+  protected _resolveMachineHostname(): Promise<string | undefined> {
+    this._machineHostnameCache ??= Promise.resolve(osUtil.resolveLocalHostnameIfExists())
+
+    return this._machineHostnameCache
+  }
+
   protected async _fetchSnapshot(): Promise<SessionSnapshot> {
     const [stdout, openCodeSessions] = await Promise.all([this._runAgentsQuery(), this._fetchOpenCodeSessions()])
     const parsedClaudeSessions = new SessionsParserService().parseSessionEntries({ stdout })
     const claudeSessions = await this._enrichClaudeSubagents({ sessions: parsedClaudeSessions })
+    const machineHostname = await this._resolveMachineHostname()
 
     return {
       fetchedAt: Date.now(),
       sessions: new SessionsParserService().sortSessions({
-        sessions: [...claudeSessions, ...openCodeSessions],
+        sessions: sessionsMachineHostnameService.stampSessions({
+          machineHostname,
+          sessions: [...claudeSessions, ...openCodeSessions],
+        }),
       }),
       unreachableHosts: [],
     }
