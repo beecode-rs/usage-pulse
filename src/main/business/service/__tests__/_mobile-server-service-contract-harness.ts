@@ -19,6 +19,7 @@ import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-e
 import { SessionProviderMapper } from '#src/shared/business/enum/session-provider-mapper-enum'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
+import { type MobileWsMessage } from '#src/shared/business/model/mobile-api-model'
 import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import { SettingsModel, type TrackerConfig } from '#src/shared/business/model/settings-model'
 import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
@@ -176,10 +177,13 @@ const collectWsMessages = (params: {
   onOpen: () => void
   port: number
   token: string
-}): Promise<unknown[]> => {
+  type?: MobileWsMessage['type']
+}): Promise<MobileWsMessage[]> => {
+  const { count, onOpen, port, token, type } = params
+
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${String(params.port)}/ws?token=${params.token}`)
-    const messages: unknown[] = []
+    const ws = new WebSocket(`ws://127.0.0.1:${String(port)}/ws?token=${token}`)
+    const messages: MobileWsMessage[] = []
     const timeoutId = setTimeout(() => {
       cleanup()
       reject(new Error('timed out waiting for websocket messages'))
@@ -194,9 +198,15 @@ const collectWsMessages = (params: {
       return undefined
     })
     ws.on('message', (data) => {
-      messages.push(JSON.parse((data as Buffer).toString()))
+      const message = JSON.parse((data as Buffer).toString()) as MobileWsMessage
 
-      if (messages.length >= params.count) {
+      if (type !== undefined && message.type !== type) {
+        return
+      }
+
+      messages.push(message)
+
+      if (messages.length >= count) {
         cleanup()
         resolve(messages)
       }
@@ -206,7 +216,7 @@ const collectWsMessages = (params: {
       resolve(messages)
     })
     ws.on('open', () => {
-      params.onOpen()
+      onOpen()
     })
   })
 }
@@ -345,7 +355,7 @@ export const mobileServerServiceContractHarness = {
       return await withStartedService({
         run: async ({ service }) => {
           const messages = await collectWsMessages({
-            count: 2,
+            count: 1,
             onOpen: () => {
               appEventBusSingleton().emit({
                 payload: changedSessionsSnapshotFixture,
@@ -354,9 +364,10 @@ export const mobileServerServiceContractHarness = {
             },
             port: service.getPort() ?? 0,
             token,
+            type: 'session-finished',
           })
 
-          return messages[1]
+          return messages[0]
         },
       })
     } finally {
@@ -449,15 +460,16 @@ export const mobileServerServiceContractHarness = {
     return await withStartedService({
       run: async ({ service }) => {
         const messages = await collectWsMessages({
-          count: 2,
+          count: 1,
           onOpen: () => {
             appEventBusSingleton().emit({ payload: sessionWaitingFixture, type: AppEventType.SESSION_WAITING })
           },
           port: service.getPort() ?? 0,
           token,
+          type: 'session-waiting',
         })
 
-        return messages[1]
+        return messages[0]
       },
     })
   },
@@ -478,6 +490,7 @@ export const mobileServerServiceContractHarness = {
           },
           port: service.getPort() ?? 0,
           token,
+          type: 'state',
         })
 
         return messages[1]
@@ -617,7 +630,7 @@ export const mobileServerServiceContractHarness = {
     return await withStartedService({
       run: async ({ service }) => {
         const messages = await collectWsMessages({
-          count: 2,
+          count: 1,
           onOpen: () => {
             appEventBusSingleton().emit({
               payload: triggerStateUsageSnapshotFixture,
@@ -626,9 +639,10 @@ export const mobileServerServiceContractHarness = {
           },
           port: service.getPort() ?? 0,
           token,
+          type: 'usage-snapshot',
         })
 
-        return messages[1]
+        return messages[0]
       },
     })
   },
@@ -649,15 +663,16 @@ export const mobileServerServiceContractHarness = {
     return await withStartedService({
       run: async ({ service }) => {
         const messages = await collectWsMessages({
-          count: 2,
+          count: 1,
           onOpen: () => {
             appEventBusSingleton().emit({ payload: usageSnapshotFixture, type: AppEventType.USAGE_SNAPSHOT })
           },
           port: service.getPort() ?? 0,
           token,
+          type: 'usage-snapshot',
         })
 
-        return messages[1]
+        return messages[0]
       },
     })
   },

@@ -7,6 +7,9 @@
 # is module-mocked in the harness (app.getVersion, app.getPath) and the
 # settings repo fetch is spied to a scenario SettingsModel, so no desktop
 # environment is needed.
+# A connecting device switches the sessions poll on (MOBILE_DEVICES_CHANGED),
+# so the socket can also receive a sessions-snapshot from a real poll beside
+# the message a scenario emits; every scenario reads its message by type.
 subject: mobileServerServiceContractHarness
 module: ./__tests__/_mobile-server-service-contract-harness.js
 subjectType: function
