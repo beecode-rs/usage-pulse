@@ -41,10 +41,13 @@ methods:
     terms:
       # An authenticated client receives the full state message immediately
       # after the upgrade completes; sessions is null before the first poll
-      # and usage comes from the poll service snapshot.
+      # and usage comes from the poll service snapshot. The dashboard's idle
+      # group threshold comes from the settings, so the phone folds the same
+      # sessions as the desktop.
       - params:
           - token: test-token
         result:
+          dashboardIdleGroupAfterMs: 600000
           sessions: null
           type: state
           usage:
@@ -107,6 +110,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
@@ -122,6 +126,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
@@ -176,6 +181,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
@@ -209,6 +215,19 @@ methods:
             startedAt: 1726000000000
             status: waiting
           type: session-waiting
+  settingsSavedMessage:
+    terms:
+      # Saving the settings without a server restart pushes a fresh state
+      # message, so a changed idle group threshold reaches the phone at once.
+      - params:
+          - dashboardIdleGroupAfterMs: 1800000
+            token: test-token
+        result:
+          dashboardIdleGroupAfterMs: 1800000
+          sessions: null
+          type: state
+          usage:
+            providers: []
   stateResponse:
     terms:
       # State with a valid token returns both sections; usage is the poll
@@ -217,10 +236,22 @@ methods:
           - tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
           status: 200
+  stateResponseIdleGroup:
+    terms:
+      # The body of the same response on its own: the runner compares top-level
+      # keys only, so this is the term that pins the threshold's value.
+      - params:
+          - tokenVia: bearer
+        result:
+          dashboardIdleGroupAfterMs: 600000
+          sessions: null
+          usage:
+            providers: []
   trackerRefreshResponse:
     terms:
       # A valid refresh command is forwarded to the poll service by trackerId
@@ -231,6 +262,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
@@ -269,6 +301,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []
@@ -299,6 +332,7 @@ methods:
             tokenVia: bearer
         result:
           body:
+            dashboardIdleGroupAfterMs: 600000
             sessions: null
             usage:
               providers: []

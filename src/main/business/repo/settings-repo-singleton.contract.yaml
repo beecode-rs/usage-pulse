@@ -16,6 +16,12 @@
 # 'none' is a valid sound id, so a user who disabled the finished sound stays
 # disabled.
 #
+# Sanitize: idle group - dashboardIdleGroupAfterMs is how long (in
+# milliseconds) a session must be inactive before the dashboard groups it. An
+# absent key or a non-number falls back to the 10 minute default; numbers clamp
+# into [0, 14400000] ms and round to whole milliseconds, so 0 (group every idle
+# session at once) is kept.
+#
 # Sanitize: pulse - sessionFinishedPulseMs is how long (in milliseconds) the
 # finished card keeps pulsing its border. Only a finite number survives;
 # anything else (absent, string, NaN, null) falls back to the 30 second
@@ -96,6 +102,7 @@ methods:
       # materializes on the next sanitize that parses a record).
       - params: []
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -122,6 +129,7 @@ methods:
               sessionsRefreshIntervalMs: 30000
               soundVolumePercent: 75
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -143,6 +151,7 @@ methods:
       # the mobile server fields round-trip verbatim without token regeneration.
       - params:
           - settings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: true
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -158,6 +167,7 @@ methods:
               triggers: []
               waitingSoundId: chime
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: true
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -186,6 +196,7 @@ methods:
               triggers: []
               waitingSoundId: ping
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: true
@@ -209,6 +220,7 @@ methods:
       # strict-parsed data the controller hands it.
       - params:
           - settings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: true
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -224,6 +236,7 @@ methods:
               triggers: []
               waitingSoundId: chime
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: true
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -244,6 +257,7 @@ methods:
       # order, so the deterministic stub ids allocate 1, 2, 3 in that order.
       - params:
           - settings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -302,6 +316,7 @@ methods:
                   times: ['09:00']
               waitingSoundId: chime
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -377,6 +392,7 @@ methods:
           - rawSettings:
               sessionFinishedSoundId: ding
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -395,6 +411,7 @@ methods:
       - params:
           - rawSettings: {}
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -414,6 +431,7 @@ methods:
           - rawSettings:
               sessionFinishedSoundId: 42
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -434,6 +452,7 @@ methods:
           - rawSettings:
               sessionFinishedSoundId: none
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -448,11 +467,132 @@ methods:
           trackers: []
           triggers: []
           waitingSoundId: chime
+      # A stored idle group delay inside the range is kept.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 900000
+        result:
+          dashboardIdleGroupAfterMs: 900000
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # Zero is a real choice (group every idle session at once), not a missing value.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 0
+        result:
+          dashboardIdleGroupAfterMs: 0
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # A negative idle group delay clamps up to zero.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: -5000
+        result:
+          dashboardIdleGroupAfterMs: 0
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # An idle group delay above the maximum clamps down to four hours.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 99999999
+        result:
+          dashboardIdleGroupAfterMs: 14400000
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # A fractional idle group delay rounds to a whole millisecond.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 90000.6
+        result:
+          dashboardIdleGroupAfterMs: 90001
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # A non-number idle group delay falls back to the 10 minute default.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: '900000'
+        result:
+          dashboardIdleGroupAfterMs: 600000
+          isMobileServerEnabled: false
+          isSchedulingEnabled: false
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: '001122334455667700112233445566770011223344556677'
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
       # A whole number of milliseconds inside the range is kept as the pulse duration.
       - params:
           - rawSettings:
               sessionFinishedPulseMs: 25000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -472,6 +612,7 @@ methods:
           - rawSettings:
               sessionFinishedPulseMs: 0
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -491,6 +632,7 @@ methods:
           - rawSettings:
               sessionFinishedPulseMs: -5000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -510,6 +652,7 @@ methods:
           - rawSettings:
               sessionFinishedPulseMs: 90000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -529,6 +672,7 @@ methods:
           - rawSettings:
               sessionFinishedPulseMs: 7600.6
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -548,6 +692,7 @@ methods:
           - rawSettings:
               sessionFinishedPulseMs: '20000'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -568,6 +713,7 @@ methods:
           - rawSettings:
               sessionsRefreshIntervalMs: 1000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -591,6 +737,7 @@ methods:
               trackers:
                 - providerId: 'claude'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -629,6 +776,7 @@ methods:
                 - 42
                 - 'claude'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -668,6 +816,7 @@ methods:
                   workHoursRefreshIntervalMs: 1
                   workHoursStartMs: -5
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -710,6 +859,7 @@ methods:
                   providerId: 'zai'
                   refreshIntervalMs: 900000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -748,6 +898,7 @@ methods:
                   refreshIntervalMs: 900000
                   workHoursRefreshIntervalMs: 300000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -791,6 +942,7 @@ methods:
                   workHoursRefreshIntervalMs: 60000
                   workHoursStartMs: 36000000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -831,6 +983,7 @@ methods:
                   timeoutMs: 4500
                   times: ['23:59', '9:05', '09:05', '24:00', '00:00', '09:5']
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -873,6 +1026,7 @@ methods:
                   days: ['monday']
                   times: ['08:00']
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -909,6 +1063,7 @@ methods:
                   times: ['07:15']
                   timeoutMs: 7200000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -947,6 +1102,7 @@ methods:
                 - url: 'ssh://gen'
                   isEnabled: 'yes'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -973,6 +1129,7 @@ methods:
               sshHosts:
                 enabled: true
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -999,6 +1156,7 @@ methods:
                   id: 'dup'
                   accessToken: 'second'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1054,6 +1212,7 @@ methods:
                   id: 'dup'
                   times: ['09:00']
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1094,6 +1253,7 @@ methods:
                 - id: 'dup'
                   url: 'ssh://b'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1120,6 +1280,7 @@ methods:
       - params:
           - rawSettings: null
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1143,6 +1304,7 @@ methods:
               mobileServerToken: 'pairing-token'
               remoteServers: []
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: true
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1164,6 +1326,7 @@ methods:
               mobileServerToken: ''
               remoteServers: []
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1184,6 +1347,7 @@ methods:
               mobileServerToken: 42
               remoteServers: []
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1203,6 +1367,7 @@ methods:
           - rawSettings:
               mobileServerPort: 80
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1222,6 +1387,7 @@ methods:
           - rawSettings:
               mobileServerPort: 70000
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1241,6 +1407,7 @@ methods:
           - rawSettings:
               mobileServerPort: 9000.6
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1262,6 +1429,7 @@ methods:
               isMobileServerEnabled: 'yes'
               mobileServerPort: '9000'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -1284,6 +1452,7 @@ methods:
       # token in the same call that persists it.
       - params:
           - settings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: true
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -1299,6 +1468,7 @@ methods:
               triggers: []
               waitingSoundId: chime
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: true
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -1328,6 +1498,7 @@ methods:
       # dal still sees zero writes.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -1362,6 +1533,7 @@ methods:
       # resolved model carries the trimmed values.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -1425,6 +1597,7 @@ methods:
               waitingSoundId: chime
         result:
           savedSettings:
+            dashboardIdleGroupAfterMs: 600000
             isMobileServerEnabled: false
             isSchedulingEnabled: true
             isSessionsAutoRefreshPaused: false
@@ -1499,6 +1672,7 @@ methods:
       # event bus, exactly once, with the mobile server fields carried through.
       - params:
           - settings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: true
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -1514,7 +1688,8 @@ methods:
               triggers: []
               waitingSoundId: chime
         result:
-          - isMobileServerEnabled: true
+          - dashboardIdleGroupAfterMs: 600000
+            isMobileServerEnabled: true
             isSchedulingEnabled: true
             isSessionsAutoRefreshPaused: false
             mobileServerPort: 9100

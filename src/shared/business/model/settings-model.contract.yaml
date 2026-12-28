@@ -1,7 +1,9 @@
 # Contract for SettingsModel, the editable settings model: the constructor
 # seeds every settings field with its default (constants from the shared
 # constant object, empty collections) and hydrates over those defaults with the
-# optional settings param, replacing whole fields. The with* edit helpers
+# optional settings param, replacing whole fields. The idle group delay
+# (dashboardIdleGroupAfterMs) defaults to 10 minutes and a set value survives
+# the copy helpers. The with* edit helpers
 # return a fresh model copy with exactly one part changed: the scheduling flag
 # on the whole object, the pause flag or enabled flag only on the id-matching
 # entry, leaving non-matching siblings untouched.
@@ -13,6 +15,7 @@ constructor:
     # No params: every field comes back as its default.
     - params: []
       result:
+        dashboardIdleGroupAfterMs: 600000
         isMobileServerEnabled: false
         isSchedulingEnabled: false
         isSessionsAutoRefreshPaused: false
@@ -49,6 +52,7 @@ constructor:
                 workHoursRefreshIntervalMs: 900000
                 workHoursStartMs: 36000000
       result:
+        dashboardIdleGroupAfterMs: 600000
         isMobileServerEnabled: true
         isSchedulingEnabled: true
         isSessionsAutoRefreshPaused: false
@@ -92,6 +96,30 @@ methods:
         params:
           - isEnabled: true
         result:
+          dashboardIdleGroupAfterMs: 600000
+          isMobileServerEnabled: false
+          isSchedulingEnabled: true
+          isSessionsAutoRefreshPaused: false
+          mobileServerPort: 8787
+          mobileServerToken: ''
+          remoteServers: []
+          sessionFinishedPulseMs: 30000
+          sessionFinishedSoundId: success
+          sessionsRefreshIntervalMs: 5000
+          soundVolumePercent: 40
+          sshHosts: []
+          trackers: []
+          triggers: []
+          waitingSoundId: chime
+      # A non-default idle group delay (0) survives the copy instead of being
+      # reset to the default.
+      - constructorParams:
+          - settings:
+              dashboardIdleGroupAfterMs: 0
+        params:
+          - isEnabled: true
+        result:
+          dashboardIdleGroupAfterMs: 0
           isMobileServerEnabled: false
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
@@ -145,6 +173,7 @@ methods:
           - isAutoRefreshPaused: true
             trackerId: 't-1'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
@@ -205,6 +234,7 @@ methods:
           - isEnabled: true
             triggerId: 'trg-1'
         result:
+          dashboardIdleGroupAfterMs: 600000
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false

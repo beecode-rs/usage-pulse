@@ -30,6 +30,34 @@
 # session's last recorded activity with dateUtil.formatDuration, reading
 # "under 1m" for a session without recorded activity or with a last activity
 # in the future.
+#
+# The folder groups of the sessions page are covered too. A session is active
+# while its status is busy or waiting (resolveIsSessionActive), its activity
+# time is transcript.lastActivityAt, else startedAt
+# (resolveSessionActivityAt), and its group key is "host:cwd" with "local" for
+# a session without hostId (resolveSessionGroupKey). resolveSessionLayout turns
+# a flat list into the ordered top-level items: a key with 2 or more sessions
+# is a group, a single session and every session with an empty cwd stay on
+# their own; items with an active session come first, newest activity first,
+# ties in input order, and the sessions inside a group follow the same order.
+# resolveVisibleGroupSessions keeps every session of an expanded group, and
+# only the active ones plus the newest inactive one of a collapsed group.
+# resolveSessionGroupSummary words the group header, resolveSessionsStatus
+# rolls the statuses up (waiting, busy, unknown, idle in that order),
+# resolveStatusCounts counts them, resolveSessionsWord picks the singular or
+# plural noun, and resolveRetainedGroupKeys prunes the expanded group keys
+# through the same Set projection as resolveRetainedSubagentKeys.
+# resolveSessionLayoutInput and resolveVisibleGroupSessionsInput are harness
+# projections that pin that those two methods leave their input arrays alone.
+#
+# The dashboard is covered last. resolveDashboardLayout splits the sessions
+# into idleGroupSessions (inactive for at least idleGroupAfterMs, so exactly
+# the threshold is grouped and 0 groups every inactive session) and sessions
+# (everything else: every active session, the recent inactive ones and any
+# activity time in the future). Both arrays are ordered by activity time only,
+# newest first, ties in input order. resolveDashboardLayoutInput is the harness
+# projection that pins that the input array is left alone.
+# resolveDashboardIdleGroupSummary words the header of the idle group.
 subject: sessionPresentationServiceContractHarness
 module: ./__tests__/_session-presentation-service-contract-harness.js
 subjectType: function
@@ -810,3 +838,1014 @@ methods:
           - nowMs: 1797624000000
             session: *quietWaitingSession
         result: under 1m
+  resolveSessionLayout:
+    terms:
+      # No sessions, no items.
+      - params:
+          - sessions: []
+        result: []
+      # A folder with a single session is an ungrouped item.
+      - params:
+          - sessions:
+              - &soloActive
+                cwd: /other
+                kind: main
+                name: soloActive
+                provider: opencode
+                sessionId: soloActive
+                startedAt: 600
+                status: busy
+        result:
+          - kind: session
+            session: *soloActive
+      # The central case: a group with active and idle members, an active single and two inactive singles. Active items lead, the group ranks by its newest member (the idle one at 900, ahead of the single at 600), and inside it the active sessions precede the newer idle one.
+      - params:
+          - sessions:
+              - &soloIdleOld
+                cwd: /old
+                kind: main
+                name: soloIdleOld
+                provider: opencode
+                sessionId: soloIdleOld
+                startedAt: 10
+                status: unknown
+              - &idleOld
+                cwd: /repo
+                kind: main
+                name: idleOld
+                provider: opencode
+                sessionId: idleOld
+                startedAt: 100
+                status: idle
+              - *soloActive
+              - &idleNew
+                cwd: /repo
+                kind: main
+                name: idleNew
+                provider: opencode
+                sessionId: idleNew
+                startedAt: 200
+                status: idle
+                transcript:
+                  lastActivityAt: 900
+              - &busyOld
+                cwd: /repo
+                kind: main
+                name: busyOld
+                provider: opencode
+                sessionId: busyOld
+                startedAt: 300
+                status: busy
+              - &soloIdleNew
+                cwd: /new
+                kind: main
+                name: soloIdleNew
+                provider: opencode
+                sessionId: soloIdleNew
+                startedAt: 950
+                status: idle
+              - &waitingNew
+                cwd: /repo
+                kind: main
+                name: waitingNew
+                provider: opencode
+                sessionId: waitingNew
+                startedAt: 400
+                status: waiting
+        result:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+                - *idleNew
+                - *idleOld
+            kind: group
+          - kind: session
+            session: *soloActive
+          - kind: session
+            session: *soloIdleNew
+          - kind: session
+            session: *soloIdleOld
+      # The same folder on two hosts is two groups; the remote one carries hostId and hostLabel.
+      - params:
+          - sessions:
+              - &remoteA
+                cwd: /repo
+                kind: main
+                name: remoteA
+                provider: opencode
+                sessionId: remoteA
+                startedAt: 50
+                status: idle
+                hostId: h1
+                hostLabel: Box
+              - *idleOld
+              - &remoteB
+                cwd: /repo
+                kind: main
+                name: remoteB
+                provider: opencode
+                sessionId: remoteB
+                startedAt: 60
+                status: idle
+                hostId: h1
+                hostLabel: Box
+              - *idleNew
+        result:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *idleNew
+                - *idleOld
+            kind: group
+          - group:
+              cwd: /repo
+              hostId: h1
+              hostLabel: Box
+              key: 'h1:/repo'
+              sessions:
+                - *remoteB
+                - *remoteA
+            kind: group
+      # Sessions without a folder are never grouped, not even with each other.
+      - params:
+          - sessions:
+              - &blankA
+                cwd: ''
+                kind: main
+                name: blankA
+                provider: opencode
+                sessionId: blankA
+                startedAt: 20
+                status: idle
+              - &blankB
+                cwd: ''
+                kind: main
+                name: blankB
+                provider: opencode
+                sessionId: blankB
+                startedAt: 30
+                status: idle
+        result:
+          - kind: session
+            session: *blankB
+          - kind: session
+            session: *blankA
+      # Equal activity times keep the incoming order, between items and inside a group.
+      - params:
+          - sessions:
+              - &tieB
+                cwd: /b
+                kind: main
+                name: tieB
+                provider: opencode
+                sessionId: tieB
+                startedAt: 500
+                status: idle
+              - &tieD
+                cwd: /tie
+                kind: main
+                name: tieD
+                provider: opencode
+                sessionId: tieD
+                startedAt: 500
+                status: idle
+              - &tieA
+                cwd: /a
+                kind: main
+                name: tieA
+                provider: opencode
+                sessionId: tieA
+                startedAt: 500
+                status: idle
+              - &tieC
+                cwd: /tie
+                kind: main
+                name: tieC
+                provider: opencode
+                sessionId: tieC
+                startedAt: 500
+                status: idle
+        result:
+          - kind: session
+            session: *tieB
+          - group:
+              cwd: /tie
+              key: 'local:/tie'
+              sessions:
+                - *tieD
+                - *tieC
+            kind: group
+          - kind: session
+            session: *tieA
+  resolveSessionLayoutInput:
+    terms:
+      # The caller's array keeps its order.
+      - params:
+          - sessions:
+              - *soloIdleOld
+              - *idleOld
+              - *soloActive
+              - *idleNew
+              - *busyOld
+        result:
+          inputSessionIdsAfterCall: [soloIdleOld, idleOld, soloActive, idleNew, busyOld]
+  resolveVisibleGroupSessions:
+    terms:
+      # Collapsed: every active session plus the newest idle one.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+                - *idleNew
+                - *idleOld
+            isExpanded: false
+        result:
+          - *waitingNew
+          - *busyOld
+          - *idleNew
+      # Collapsed without an inactive session: the active ones only.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+            isExpanded: false
+        result:
+          - *waitingNew
+          - *busyOld
+      # Collapsed without an active session: the newest idle one only.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *idleNew
+                - *idleOld
+            isExpanded: false
+        result:
+          - *idleNew
+      # Expanded: every session in group order.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+                - *idleNew
+                - *idleOld
+            isExpanded: true
+        result:
+          - *waitingNew
+          - *busyOld
+          - *idleNew
+          - *idleOld
+  resolveVisibleGroupSessionsInput:
+    terms:
+      # Collapsing leaves the group sessions alone.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+                - *idleNew
+                - *idleOld
+            isExpanded: false
+        result:
+          inputSessionIdsAfterCall: [waitingNew, busyOld, idleNew, idleOld]
+          isSameArrayAsInput: false
+      # Expanding returns a fresh array.
+      - params:
+          - group:
+              cwd: /repo
+              key: 'local:/repo'
+              sessions:
+                - *waitingNew
+                - *busyOld
+                - *idleNew
+                - *idleOld
+            isExpanded: true
+        result:
+          inputSessionIdsAfterCall: [waitingNew, busyOld, idleNew, idleOld]
+          isSameArrayAsInput: false
+  resolveIsSessionActive:
+    terms:
+      # A busy session.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: busyOld
+              provider: opencode
+              sessionId: busyOld
+              startedAt: 300
+              status: busy
+        result: true
+      # A waiting session.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: waitingNew
+              provider: opencode
+              sessionId: waitingNew
+              startedAt: 400
+              status: waiting
+        result: true
+      # A idle session.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: idleOld
+              provider: opencode
+              sessionId: idleOld
+              startedAt: 100
+              status: idle
+        result: false
+      # A unknown session.
+      - params:
+          - session:
+              cwd: /old
+              kind: main
+              name: soloIdleOld
+              provider: opencode
+              sessionId: soloIdleOld
+              startedAt: 10
+              status: unknown
+        result: false
+  resolveSessionActivityAt:
+    terms:
+      # The last recorded activity wins.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: idleNew
+              provider: opencode
+              sessionId: idleNew
+              startedAt: 200
+              status: idle
+              transcript:
+                lastActivityAt: 900
+        result: 900
+      # Without a transcript the start time counts.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: idleOld
+              provider: opencode
+              sessionId: idleOld
+              startedAt: 100
+              status: idle
+        result: 100
+  resolveSessionGroupKey:
+    terms:
+      # A local session.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: idleOld
+              provider: opencode
+              sessionId: idleOld
+              startedAt: 100
+              status: idle
+        result: 'local:/repo'
+      # A session on an SSH host.
+      - params:
+          - session:
+              cwd: /repo
+              kind: main
+              name: remoteA
+              provider: opencode
+              sessionId: remoteA
+              startedAt: 50
+              status: idle
+              hostId: h1
+              hostLabel: Box
+        result: 'h1:/repo'
+  resolveSessionGroupSummary:
+    terms:
+      # Singular wording, no unknown or hidden part.
+      - params:
+          - hiddenCount: 0
+            sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: busy
+        result: '1 session · 1 working · 0 waiting · 0 idle'
+      # No sessions reads as plural.
+      - params:
+          - hiddenCount: 0
+            sessions: []
+        result: '0 sessions · 0 working · 0 waiting · 0 idle'
+      # The hidden part alone.
+      - params:
+          - hiddenCount: 1
+            sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: waiting
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s2
+                provider: opencode
+                sessionId: s2
+                startedAt: 0
+                status: idle
+        result: '3 sessions · 0 working · 1 waiting · 2 idle · 1 hidden'
+      # The unknown part alone.
+      - params:
+          - hiddenCount: 0
+            sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: busy
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: unknown
+        result: '2 sessions · 1 working · 0 waiting · 0 idle · 1 unknown'
+      # Both optional parts, unknown before hidden.
+      - params:
+          - hiddenCount: 2
+            sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: busy
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: waiting
+              - cwd: /a
+                kind: main
+                name: s2
+                provider: opencode
+                sessionId: s2
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s3
+                provider: opencode
+                sessionId: s3
+                startedAt: 0
+                status: unknown
+        result: '4 sessions · 1 working · 1 waiting · 1 idle · 1 unknown · 2 hidden'
+  resolveSessionsStatus:
+    terms:
+      # An empty list is idle.
+      - params:
+          - sessions: []
+        result: idle
+      # Waiting wins over everything.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: unknown
+              - cwd: /a
+                kind: main
+                name: s2
+                provider: opencode
+                sessionId: s2
+                startedAt: 0
+                status: busy
+              - cwd: /a
+                kind: main
+                name: s3
+                provider: opencode
+                sessionId: s3
+                startedAt: 0
+                status: waiting
+        result: waiting
+      # Busy wins over unknown and idle.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: unknown
+              - cwd: /a
+                kind: main
+                name: s2
+                provider: opencode
+                sessionId: s2
+                startedAt: 0
+                status: busy
+        result: busy
+      # Unknown wins over idle.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: unknown
+        result: unknown
+      # Only idle sessions.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: idle
+        result: idle
+  resolveSessionsWord:
+    terms:
+      # Zero is plural.
+      - params:
+          - count: 0
+        result: sessions
+      # One is singular.
+      - params:
+          - count: 1
+        result: session
+      # Many are plural.
+      - params:
+          - count: 7
+        result: sessions
+  resolveStatusCounts:
+    terms:
+      # An empty list counts nothing.
+      - params:
+          - sessions: []
+        result: { busy: 0, idle: 0, unknown: 0, waiting: 0 }
+      # Every status is counted on its own.
+      - params:
+          - sessions:
+              - cwd: /a
+                kind: main
+                name: s0
+                provider: opencode
+                sessionId: s0
+                startedAt: 0
+                status: busy
+              - cwd: /a
+                kind: main
+                name: s1
+                provider: opencode
+                sessionId: s1
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s2
+                provider: opencode
+                sessionId: s2
+                startedAt: 0
+                status: idle
+              - cwd: /a
+                kind: main
+                name: s3
+                provider: opencode
+                sessionId: s3
+                startedAt: 0
+                status: unknown
+              - cwd: /a
+                kind: main
+                name: s4
+                provider: opencode
+                sessionId: s4
+                startedAt: 0
+                status: waiting
+              - cwd: /a
+                kind: main
+                name: s5
+                provider: opencode
+                sessionId: s5
+                startedAt: 0
+                status: waiting
+              - cwd: /a
+                kind: main
+                name: s6
+                provider: opencode
+                sessionId: s6
+                startedAt: 0
+                status: waiting
+        result: { busy: 1, idle: 2, unknown: 1, waiting: 3 }
+  resolveRetainedGroupKeys:
+    terms:
+      # Both folders are still groups.
+      - params:
+          - expandedGroupKeys:
+              - 'local:/a'
+              - 'local:/b'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s0
+                  provider: opencode
+                  sessionId: s0
+                  startedAt: 0
+                  status: idle
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  provider: opencode
+                  sessionId: s1
+                  startedAt: 0
+                  status: idle
+                - cwd: /b
+                  kind: main
+                  name: s2
+                  provider: opencode
+                  sessionId: s2
+                  startedAt: 0
+                  status: idle
+                - cwd: /b
+                  kind: main
+                  name: s3
+                  provider: opencode
+                  sessionId: s3
+                  startedAt: 0
+                  status: idle
+              unreachableHosts: []
+        result: 
+          inputKeysAfterCall: ['local:/a', 'local:/b']
+          isSameObjectAsInput: false
+          resultKeys: ['local:/a', 'local:/b']
+      # /b shrank to one session, so it is no group anymore.
+      - params:
+          - expandedGroupKeys:
+              - 'local:/a'
+              - 'local:/b'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s0
+                  provider: opencode
+                  sessionId: s0
+                  startedAt: 0
+                  status: idle
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  provider: opencode
+                  sessionId: s1
+                  startedAt: 0
+                  status: idle
+                - cwd: /b
+                  kind: main
+                  name: s2
+                  provider: opencode
+                  sessionId: s2
+                  startedAt: 0
+                  status: idle
+              unreachableHosts: []
+        result: 
+          inputKeysAfterCall: ['local:/a', 'local:/b']
+          isSameObjectAsInput: false
+          resultKeys: ['local:/a']
+      # /b left the snapshot.
+      - params:
+          - expandedGroupKeys:
+              - 'local:/a'
+              - 'local:/b'
+            snapshot:
+              fetchedAt: 9000
+              sessions:
+                - cwd: /a
+                  kind: main
+                  name: s0
+                  provider: opencode
+                  sessionId: s0
+                  startedAt: 0
+                  status: idle
+                - cwd: /a
+                  kind: main
+                  name: s1
+                  provider: opencode
+                  sessionId: s1
+                  startedAt: 0
+                  status: idle
+              unreachableHosts: []
+        result: 
+          inputKeysAfterCall: ['local:/a', 'local:/b']
+          isSameObjectAsInput: false
+          resultKeys: ['local:/a']
+      # An empty snapshot drops every key.
+      - params:
+          - expandedGroupKeys:
+              - 'local:/a'
+              - 'local:/b'
+            snapshot:
+              fetchedAt: 9000
+              sessions: []
+              unreachableHosts: []
+        result: 
+          inputKeysAfterCall: ['local:/a', 'local:/b']
+          isSameObjectAsInput: false
+          resultKeys: []
+  resolveDashboardLayout:
+    terms:
+      # No sessions, two empty arrays.
+      - params:
+          - idleGroupAfterMs: 600000
+            nowMs: 1000000
+            sessions: []
+        result:
+          idleGroupSessions: []
+          sessions: []
+      # Inactive for exactly the threshold is grouped, one millisecond under it is not. Without a transcript startedAt counts.
+      - params:
+          - idleGroupAfterMs: 600000
+            nowMs: 1000000
+            sessions:
+              - &dashAtThreshold
+                cwd: /repo
+                kind: main
+                name: atThreshold
+                provider: opencode
+                sessionId: atThreshold
+                startedAt: 400000
+                status: idle
+              - &dashUnderThreshold
+                cwd: /repo
+                kind: main
+                name: underThreshold
+                provider: opencode
+                sessionId: underThreshold
+                startedAt: 400001
+                status: idle
+        result:
+          idleGroupSessions:
+            - *dashAtThreshold
+          sessions:
+            - *dashUnderThreshold
+      # Active sessions are never grouped, however old.
+      - params:
+          - idleGroupAfterMs: 600000
+            nowMs: 1000000
+            sessions:
+              - &dashOldBusy
+                cwd: /repo
+                kind: main
+                name: oldBusy
+                provider: opencode
+                sessionId: oldBusy
+                startedAt: 0
+                status: busy
+              - &dashOldWaiting
+                cwd: /repo
+                kind: main
+                name: oldWaiting
+                provider: opencode
+                sessionId: oldWaiting
+                startedAt: 0
+                status: waiting
+        result:
+          idleGroupSessions: []
+          sessions:
+            - *dashOldBusy
+            - *dashOldWaiting
+      # A threshold of 0 groups every inactive session, one that finished this very millisecond included.
+      - params:
+          - idleGroupAfterMs: 0
+            nowMs: 1000000
+            sessions:
+              - &dashOldUnknown
+                cwd: /repo
+                kind: main
+                name: oldUnknown
+                provider: opencode
+                sessionId: oldUnknown
+                startedAt: 0
+                status: unknown
+              - *dashOldBusy
+              - &dashJustNow
+                cwd: /repo
+                kind: main
+                name: justNow
+                provider: opencode
+                sessionId: justNow
+                startedAt: 1000000
+                status: idle
+        result:
+          idleGroupSessions:
+            - *dashJustNow
+            - *dashOldUnknown
+          sessions:
+            - *dashOldBusy
+      # An activity time in the future is not grouped, not even with a threshold of 0.
+      - params:
+          - idleGroupAfterMs: 0
+            nowMs: 1000000
+            sessions:
+              - &dashFuture
+                cwd: /repo
+                kind: main
+                name: future
+                provider: opencode
+                sessionId: future
+                startedAt: 1000001
+                status: idle
+        result:
+          idleGroupSessions: []
+          sessions:
+            - *dashFuture
+      # Both arrays are newest first with ties in input order. Activity alone decides: a recent idle session sits above an older busy one, and lastActivityAt wins over startedAt.
+      - params:
+          - idleGroupAfterMs: 600000
+            nowMs: 1000000
+            sessions:
+              - *dashOldBusy
+              - &dashStaleB
+                cwd: /repo
+                kind: main
+                name: staleB
+                provider: opencode
+                sessionId: staleB
+                startedAt: 100000
+                status: idle
+              - &dashRecentB
+                cwd: /repo
+                kind: main
+                name: recentB
+                provider: opencode
+                sessionId: recentB
+                startedAt: 900000
+                status: idle
+              - &dashStaleNewest
+                cwd: /repo
+                kind: main
+                name: staleNewest
+                provider: opencode
+                sessionId: staleNewest
+                startedAt: 300000
+                status: idle
+              - &dashStaleA
+                cwd: /repo
+                kind: main
+                name: staleA
+                provider: opencode
+                sessionId: staleA
+                startedAt: 100000
+                status: idle
+              - &dashRecentA
+                cwd: /repo
+                kind: main
+                name: recentA
+                provider: opencode
+                sessionId: recentA
+                startedAt: 900000
+                status: idle
+              - &dashResumed
+                cwd: /repo
+                kind: main
+                name: resumed
+                provider: opencode
+                sessionId: resumed
+                startedAt: 0
+                status: idle
+                transcript:
+                  lastActivityAt: 950000
+              - &dashWorking
+                cwd: /repo
+                kind: main
+                name: working
+                provider: opencode
+                sessionId: working
+                startedAt: 800000
+                status: busy
+        result:
+          idleGroupSessions:
+            - *dashStaleNewest
+            - *dashStaleB
+            - *dashStaleA
+          sessions:
+            - *dashResumed
+            - *dashRecentB
+            - *dashRecentA
+            - *dashWorking
+            - *dashOldBusy
+  resolveDashboardLayoutInput:
+    terms:
+      # The caller's array keeps its order.
+      - params:
+          - idleGroupAfterMs: 600000
+            nowMs: 1000000
+            sessions:
+              - *dashAtThreshold
+              - *dashOldBusy
+              - *dashUnderThreshold
+        result:
+          inputSessionIdsAfterCall: [atThreshold, oldBusy, underThreshold]
+  resolveDashboardIdleGroupSummary:
+    terms:
+      # One session, 10 minutes.
+      - params:
+          - count: 1
+            idleGroupAfterMs: 600000
+        result: '1 session · inactive for 10m or more'
+      # Many sessions, 10 minutes.
+      - params:
+          - count: 12
+            idleGroupAfterMs: 600000
+        result: '12 sessions · inactive for 10m or more'
+      # One session, 90 minutes.
+      - params:
+          - count: 1
+            idleGroupAfterMs: 5400000
+        result: '1 session · inactive for 1h 30m or more'
+      # Many sessions, 90 minutes.
+      - params:
+          - count: 3
+            idleGroupAfterMs: 5400000
+        result: '3 sessions · inactive for 1h 30m or more'
+      # A threshold of 0 names no duration, singular.
+      - params:
+          - count: 1
+            idleGroupAfterMs: 0
+        result: '1 session · all inactive sessions'
+      # A threshold of 0, plural.
+      - params:
+          - count: 12
+            idleGroupAfterMs: 0
+        result: '12 sessions · all inactive sessions'

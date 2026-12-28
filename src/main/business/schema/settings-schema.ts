@@ -312,6 +312,11 @@ const triggersSchema = z
   })
 
 export const appSettingsSchema: z.ZodType<SettingsData> = z.object({
+  dashboardIdleGroupAfterMs: clampedNumberSchema({
+    fallback: constant.dashboardIdleGroup.defaultMs,
+    max: constant.dashboardIdleGroup.maxMs,
+    min: constant.dashboardIdleGroup.minMs,
+  }),
   isMobileServerEnabled: z.boolean().catch(constant.mobileServer.defaultIsEnabled),
   isSchedulingEnabled: z.boolean().catch(constant.scheduling.defaultIsEnabled),
   isSessionsAutoRefreshPaused: z.boolean().catch(constant.sessionsAutoRefresh.defaultIsPaused),
@@ -438,6 +443,10 @@ const strictZaiTrackerSchema = z.object({
 const strictTrackerSchema = z.discriminatedUnion('providerId', [strictClaudeTrackerSchema, strictZaiTrackerSchema])
 
 export const appSettingsStrictSchema = z.object({
+  dashboardIdleGroupAfterMs: boundedIntSchema({
+    max: constant.dashboardIdleGroup.maxMs,
+    min: constant.dashboardIdleGroup.minMs,
+  }),
   isMobileServerEnabled: z.boolean(),
   isSchedulingEnabled: z.boolean(),
   isSessionsAutoRefreshPaused: z.boolean(),

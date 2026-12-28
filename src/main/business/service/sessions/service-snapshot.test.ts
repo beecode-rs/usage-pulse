@@ -102,6 +102,16 @@ describe('SessionsService local snapshot merge [contract supplement]', () => {
     expect(resolveSessionIds(snapshot.sessions)).toEqual(['cc-alpha', 'cc-zeta'])
   })
 
+  // The claude process behind an opencode session is that same session.
+  it('leaves out the claude session whose process opencode started', async () => {
+    const service = createMergedLocalSessionsService()
+    service.openCodePids = [4243]
+
+    const snapshot = await service.listSessions()
+
+    expect(resolveSessionIds(snapshot.sessions)).toEqual(['cc-zeta', 'op-beta'])
+  })
+
   it('rejects with the claude parser error even when opencode has sessions', async () => {
     const service = new SessionsServiceContractHarness()
     service.macOsAgentsQueryStdout = 'not json'

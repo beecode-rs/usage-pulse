@@ -44,6 +44,14 @@ export class SessionsParserService {
     return parsedSessions.data
   }
 
+  excludeSessionsByPids(params: { pids: Set<number>; sessions: SessionInfo[] }): SessionInfo[] {
+    const { pids, sessions } = params
+
+    return sessions.filter((session) => {
+      return session.pid === undefined || !pids.has(session.pid)
+    })
+  }
+
   sortSessions(params: { sessions: SessionInfo[] }): SessionInfo[] {
     const { sessions } = params
 

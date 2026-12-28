@@ -16,6 +16,7 @@ methods:
           - stdout: '[{"cwd":"/repo","kind":"interactive","name":"main","pid":7,"sessionId":"s1","startedAt":1,"status":"idle"}]'
         result:
           agentsStdout: '[{"cwd":"/repo","kind":"interactive","name":"main","pid":7,"sessionId":"s1","startedAt":1,"status":"idle"}]'
+          openCodePids: []
           rawBySessionIdJson: '{}'
       # Full remote envelope with one session, one meta entry (timestamps + model)
       # and one parent event line splits cleanly into agentsStdout and rawBySessionId.
@@ -31,6 +32,7 @@ methods:
         result:
           agentsStdout: |
             [{"sessionId":"sess-1"}]
+          openCodePids: []
           rawBySessionIdJson: '{"sess-1":{"metaEntries":[{"agentId":"a123","fallbackModel":"GLM-5.3","firstTimestampMs":1797167118067,"lastTimestampMs":1797167131246,"metaJson":"{\"agentType\":\"claude\",\"description\":\"Sleep for one hour\",\"finished\":true}"}],"parentEventLines":["{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"<task-notification><task-id>a123</task-id></task-notification>\"}"],"sessionId":"sess-1"}}'
       # Envelope marker with empty subagents body returns an empty map.
       - params:
@@ -40,7 +42,16 @@ methods:
         result:
           agentsStdout: |
             []
+          openCodePids: []
           rawBySessionIdJson: '{}'
+      # Pids of claude processes started by opencode are collected ahead of the
+      # session blocks; a line whose pid is not a number is dropped.
+      - params:
+          - stdout: "[]\n__USAGE_PULSE_CLAUDE_SUBAGENTS__\n__USAGE_PULSE_CLAUDE_OPENCODE_PID__\t7\n__USAGE_PULSE_CLAUDE_OPENCODE_PID__\tjunk\n__USAGE_PULSE_CLAUDE_OPENCODE_PID__\t12\n__USAGE_PULSE_CLAUDE_SESSION__\tsess-1"
+        result:
+          agentsStdout: "[]\n"
+          openCodePids: [7, 12]
+          rawBySessionIdJson: '{"sess-1":{"metaEntries":[],"parentEventLines":[],"sessionId":"sess-1"}}'
   parseActiveSubagents:
     terms:
       # Zero: empty metaEntries and parentEventLines produce no active subagents.

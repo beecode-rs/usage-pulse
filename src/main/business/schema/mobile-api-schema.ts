@@ -94,6 +94,7 @@ const usageWarningSchema = z.object({
   windowLabel: z.string().optional(),
 })
 const stateMessageSchema = z.object({
+  dashboardIdleGroupAfterMs: z.number().optional(),
   sessions: sessionSnapshotSchema.nullable(),
   type: z.literal('state'),
   usage: usageSnapshotSchema,

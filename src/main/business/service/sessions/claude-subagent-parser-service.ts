@@ -23,6 +23,7 @@ export type ClaudeSessionSubagentsRaw = {
 
 export type ClaudeRemoteEnvelope = {
   agentsStdout: string
+  openCodePids: Set<number>
   rawBySessionId: Map<string, ClaudeSessionSubagentsRaw>
 }
 
@@ -113,7 +114,7 @@ export class SessionsClaudeSubagentParserService {
     const markerIndex = stdout.indexOf(marker)
 
     if (markerIndex < 0) {
-      return { agentsStdout: stdout, rawBySessionId: new Map() }
+      return { agentsStdout: stdout, openCodePids: new Set(), rawBySessionId: new Map() }
     }
 
     const agentsStdout = stdout.slice(0, markerIndex)
@@ -130,7 +131,11 @@ export class SessionsClaudeSubagentParserService {
       },
     )
 
-    return { agentsStdout, rawBySessionId: finalState.rawBySessionId }
+    return {
+      agentsStdout,
+      openCodePids: this._parseOpenCodePids({ subagentsSection }),
+      rawBySessionId: finalState.rawBySessionId,
+    }
   }
 
   enrichSessions(params: {
@@ -196,6 +201,25 @@ export class SessionsClaudeSubagentParserService {
       })
 
     return this._sortSubagents({ subagents: activeSubagents })
+  }
+
+  protected _parseOpenCodePids(params: { subagentsSection: string }): Set<number> {
+    const { subagentsSection } = params
+    const pidPrefix = `${constant.sessions.ssh.claudeOpenCodePidMarker}\t`
+    const pids = subagentsSection
+      .split('\n')
+      .filter((line) => {
+        return line.startsWith(pidPrefix)
+      })
+      .map((line) => {
+        return line.slice(pidPrefix.length).trim()
+      })
+      .filter((pidText) => {
+        return constant.digitsOnlyRegex.test(pidText)
+      })
+      .map(Number)
+
+    return new Set(pids)
   }
 
   protected _reduceEnvelopeLine(params: { rawLine: string; state: EnvelopeParseState }): EnvelopeParseState {

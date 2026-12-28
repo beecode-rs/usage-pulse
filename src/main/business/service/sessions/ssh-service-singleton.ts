@@ -283,8 +283,14 @@ export class _SessionsSshService {
         target,
         timeoutMs: constant.sessions.ssh.claudeQueryTimeoutMs,
       })
-      const { agentsStdout, rawBySessionId } = this._claudeSubagentParserService.parseRemoteEnvelope({ stdout })
-      const sessions = new SessionsParserService().parseSessionEntries({ stdout: agentsStdout })
+      const { agentsStdout, openCodePids, rawBySessionId } = this._claudeSubagentParserService.parseRemoteEnvelope({
+        stdout,
+      })
+      const parserService = new SessionsParserService()
+      const sessions = parserService.excludeSessionsByPids({
+        pids: openCodePids,
+        sessions: parserService.parseSessionEntries({ stdout: agentsStdout }),
+      })
 
       return {
         sessions: this._claudeSubagentParserService.enrichSessions({ rawBySessionId, sessions }),

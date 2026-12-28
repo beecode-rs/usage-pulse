@@ -20,6 +20,28 @@ subject: sessionsParserServiceContractHarness
 module: ./__tests__/_parser-service-contract-harness.js
 subjectType: function
 methods:
+  excludeSessionsByPids:
+    terms:
+      # Zero: with no pids to exclude every session stays.
+      - params:
+          - pids: []
+            sessions:
+              - { cwd: /w, kind: '', name: a, pid: 1, provider: claude-code, sessionId: a, startedAt: 1, status: idle }
+              - { cwd: /w, kind: '', name: b, pid: 2, provider: claude-code, sessionId: b, startedAt: 1, status: idle }
+        result:
+          - a
+          - b
+      # Many: only the session of a listed pid goes; an unknown pid matches
+      # nothing and a session without a pid always stays.
+      - params:
+          - pids: [1, 99]
+            sessions:
+              - { cwd: /w, kind: '', name: a, pid: 1, provider: claude-code, sessionId: a, startedAt: 1, status: idle }
+              - { cwd: /w, kind: '', name: b, pid: 2, provider: claude-code, sessionId: b, startedAt: 1, status: idle }
+              - { cwd: /w, kind: '', name: c, provider: claude-code, sessionId: c, startedAt: 1, status: idle }
+        result:
+          - b
+          - c
   parseSessionEntries:
     terms:
       # A multi-entry array keeps every valid entry with the SessionInfo

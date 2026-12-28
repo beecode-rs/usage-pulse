@@ -2,6 +2,7 @@ import { singletonPattern, typeUtil } from '@beecode/msh-util'
 
 import { GhosttyFocusOutcomeMapper } from '#src/main/business/enum/ghostty-focus-outcome-mapper-enum'
 import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
+import { SessionsClaudeEntrypointQueryService } from '#src/main/business/service/sessions/claude-entrypoint-query-service'
 import { SessionsClaudeQueryService } from '#src/main/business/service/sessions/claude-query-service'
 import { SessionsClaudeSubagentParserService } from '#src/main/business/service/sessions/claude-subagent-parser-service'
 import { SessionsClaudeSubagentQueryService } from '#src/main/business/service/sessions/claude-subagent-query-service'
@@ -40,6 +41,7 @@ export class _SessionsService {
   protected _isFocusSupportedCache: Promise<boolean> | undefined
   protected readonly _isWaylandSessionOverride: boolean | undefined
   protected _machineHostnameCache: Promise<string | undefined> | undefined
+  protected readonly _claudeEntrypointQueryService = new SessionsClaudeEntrypointQueryService()
   protected readonly _claudeQueryService = new SessionsClaudeQueryService()
   protected readonly _claudeSubagentParserService = new SessionsClaudeSubagentParserService()
   protected readonly _claudeSubagentQueryService = new SessionsClaudeSubagentQueryService()
@@ -782,13 +784,18 @@ export class _SessionsService {
 
   protected async _fetchSnapshot(): Promise<SessionSnapshot> {
     const [stdout, openCodeSessions] = await Promise.all([this._runAgentsQuery(), this._fetchOpenCodeSessions()])
-    const parsedClaudeSessions = new SessionsParserService().parseSessionEntries({ stdout })
-    const claudeSessions = await this._enrichClaudeSubagents({ sessions: parsedClaudeSessions })
+    const parserService = new SessionsParserService()
+    const parsedClaudeSessions = parserService.parseSessionEntries({ stdout })
+    const standaloneClaudeSessions = parserService.excludeSessionsByPids({
+      pids: await this._fetchOpenCodePids({ sessions: parsedClaudeSessions }),
+      sessions: parsedClaudeSessions,
+    })
+    const claudeSessions = await this._enrichClaudeSubagents({ sessions: standaloneClaudeSessions })
     const machineHostname = await this._resolveMachineHostname()
 
     return {
       fetchedAt: Date.now(),
-      sessions: new SessionsParserService().sortSessions({
+      sessions: parserService.sortSessions({
         sessions: sessionsMachineHostnameService.stampSessions({
           machineHostname,
           sessions: [...claudeSessions, ...openCodeSessions],
@@ -796,6 +803,10 @@ export class _SessionsService {
       }),
       unreachableHosts: [],
     }
+  }
+
+  protected _fetchOpenCodePids(params: { sessions: SessionInfo[] }): Promise<Set<number>> {
+    return this._claudeEntrypointQueryService.fetchOpenCodePids(params)
   }
 
   protected async _enrichClaudeSubagents(params: { sessions: SessionInfo[] }): Promise<SessionInfo[]> {

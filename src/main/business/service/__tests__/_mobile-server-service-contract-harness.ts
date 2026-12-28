@@ -462,6 +462,29 @@ export const mobileServerServiceContractHarness = {
     })
   },
 
+  async settingsSavedMessage(params: { dashboardIdleGroupAfterMs: number; token: string }): Promise<unknown> {
+    const { dashboardIdleGroupAfterMs, token } = params
+
+    return await withStartedService({
+      run: async ({ service }) => {
+        const messages = await collectWsMessages({
+          count: 2,
+          onOpen: () => {
+            const settings = new SettingsModel({
+              settings: { ...settingsRepoSingleton().fetch(), dashboardIdleGroupAfterMs },
+            })
+            vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
+            appEventBusSingleton().emit({ payload: settings, type: AppEventType.SETTINGS_SAVED })
+          },
+          port: service.getPort() ?? 0,
+          token,
+        })
+
+        return messages[1]
+      },
+    })
+  },
+
   async stateResponse(params: { tokenVia: string }): Promise<{ body: unknown; status: number }> {
     const { tokenVia } = params
 
@@ -470,6 +493,12 @@ export const mobileServerServiceContractHarness = {
         return await fetchApiResponse({ path: '/api/state', port: service.getPort() ?? 0, tokenVia })
       },
     })
+  },
+
+  async stateResponseIdleGroup(params: { tokenVia: string }): Promise<unknown> {
+    const { body } = await mobileServerServiceContractHarness.stateResponse(params)
+
+    return body
   },
 
   async trackerRefreshResponse(params: {

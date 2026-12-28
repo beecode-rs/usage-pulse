@@ -4,9 +4,9 @@
 # every term here pins either acceptance (with the exact parsed shape handed to
 # saveExternal) or rejection ({ success: false }). Unlike the lenient
 # appSettingsSchema used for disk-read self-heal (covered through the settings
-# repo sanitize contract), the strict variant has zero .catch fallbacks: all 13
+# repo sanitize contract), the strict variant has zero .catch fallbacks: all 15
 # top-level fields are required, every tracker/trigger/ssh-host field is
-# required, bounded integers (mobileServerPort, offHoursRefreshIntervalMs,
+# required, bounded integers (dashboardIdleGroupAfterMs, mobileServerPort, offHoursRefreshIntervalMs,
 # workHoursEndMs, workHoursRefreshIntervalMs, workHoursStartMs, timeoutMs,
 # sessionFinishedPulseMs, sessionsRefreshIntervalMs, soundVolumePercent) must
 # be whole numbers inside their range, and one bad
@@ -18,7 +18,7 @@
 # reject, '  Claude  ' parses to 'Claude'); trigger days keep weekday names
 # deduped into the canonical monday..sunday order; trigger times keep strict
 # HH:mm values deduped and sorted; unknown keys are stripped at every level, so
-# a successful parse yields exactly the 13 known top-level keys (plus the exact
+# a successful parse yields exactly the 15 known top-level keys (plus the exact
 # known item shapes), never a key the persisted model does not define.
 #
 # The harness wraps safeParse and returns { data, success: true } with the
@@ -56,11 +56,165 @@ methods:
               waitingSoundId: chime
         result:
           success: false
+      # --- idle group delay bounds ---
+      # Zero (group every idle session at once) is accepted and kept.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 0
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          data:
+            dashboardIdleGroupAfterMs: 0
+            isMobileServerEnabled: false
+            isSchedulingEnabled: false
+            isSessionsAutoRefreshPaused: false
+            mobileServerPort: 8787
+            mobileServerToken: ''
+            remoteServers: []
+            sessionFinishedPulseMs: 30000
+            sessionFinishedSoundId: success
+            sessionsRefreshIntervalMs: 5000
+            soundVolumePercent: 40
+            sshHosts: []
+            trackers: []
+            triggers: []
+            waitingSoundId: chime
+          success: true
+      # The four hour maximum is accepted.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 14400000
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          data:
+            dashboardIdleGroupAfterMs: 14400000
+            isMobileServerEnabled: false
+            isSchedulingEnabled: false
+            isSessionsAutoRefreshPaused: false
+            mobileServerPort: 8787
+            mobileServerToken: ''
+            remoteServers: []
+            sessionFinishedPulseMs: 30000
+            sessionFinishedSoundId: success
+            sessionsRefreshIntervalMs: 5000
+            soundVolumePercent: 40
+            sshHosts: []
+            trackers: []
+            triggers: []
+            waitingSoundId: chime
+          success: true
+      # A negative idle group delay rejects instead of clamping.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: -1
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # An idle group delay above the maximum rejects instead of clamping.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 14400001
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A fractional idle group delay rejects instead of rounding.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: 90000.6
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
+      # A non-number idle group delay rejects instead of falling back.
+      - params:
+          - rawSettings:
+              dashboardIdleGroupAfterMs: '600000'
+              isMobileServerEnabled: false
+              isSchedulingEnabled: false
+              isSessionsAutoRefreshPaused: false
+              mobileServerPort: 8787
+              mobileServerToken: ''
+              remoteServers: []
+              sessionFinishedPulseMs: 30000
+              sessionFinishedSoundId: success
+              sessionsRefreshIntervalMs: 5000
+              soundVolumePercent: 40
+              sshHosts: []
+              trackers: []
+              triggers: []
+              waitingSoundId: chime
+        result:
+          success: false
       # --- remote servers ---
       # Remote desktop names are appended to every tracker read from that
       # desktop, so two remotes may not share a name (compared case-insensitive).
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -90,6 +244,7 @@ methods:
       # A remote server without an access key is rejected.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -114,6 +269,7 @@ methods:
       # A valid remote server is accepted with host, name and token trimmed.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -135,6 +291,7 @@ methods:
               waitingSoundId: chime
         result:
           data:
+            dashboardIdleGroupAfterMs: 600000
             isMobileServerEnabled: false
             isSchedulingEnabled: false
             isSessionsAutoRefreshPaused: false
@@ -161,6 +318,7 @@ methods:
       # the renderer gets an error instead of a silently altered payload.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: false
@@ -192,6 +350,7 @@ methods:
       # An empty tracker name rejects instead of falling back to a default.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -220,6 +379,7 @@ methods:
       # A whitespace-only tracker name trims to empty and rejects too.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -250,6 +410,7 @@ methods:
       # silently swaps in the provider default.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -280,6 +441,7 @@ methods:
       # A whitespace-only trigger model trims to empty and rejects the same way.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -310,6 +472,7 @@ methods:
       # An empty trigger name rejects the same way.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -338,6 +501,7 @@ methods:
       # A port below the 1024 minimum rejects instead of clamping up.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -358,6 +522,7 @@ methods:
       # instead of clamping up.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -388,6 +553,7 @@ methods:
       # An off hours refresh interval above the sixty minute maximum rejects as well.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -419,6 +585,7 @@ methods:
       # path never clamps a work hours window into place.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -451,6 +618,7 @@ methods:
       # migrates that shape.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -479,6 +647,7 @@ methods:
       # A padded tracker name trims; the parsed data carries 'Claude'.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: false
               isSchedulingEnabled: false
               isSessionsAutoRefreshPaused: false
@@ -506,6 +675,7 @@ methods:
               waitingSoundId: chime
         result:
           data:
+            dashboardIdleGroupAfterMs: 600000
             isMobileServerEnabled: false
             isSchedulingEnabled: false
             isSessionsAutoRefreshPaused: false
@@ -534,13 +704,14 @@ methods:
           success: true
       # --- acceptance: full payload round-trip ---
       # A fully valid payload with trackers of both provider shapes, an ssh
-      # host and a trigger parses to exactly the 13 known keys: unknown keys
+      # host and a trigger parses to exactly the 15 known keys: unknown keys
       # are stripped at the top level and inside items, names, the ssh url and
       # the trigger prompt trim, and the duplicated, unordered days normalize
       # into the canonical monday..sunday order. This parsed value is exactly
       # what reaches saveExternal.
       - params:
           - rawSettings:
+              dashboardIdleGroupAfterMs: 600000
               isMobileServerEnabled: true
               isSchedulingEnabled: true
               isSessionsAutoRefreshPaused: true
@@ -595,6 +766,7 @@ methods:
               waitingSoundId: ping
         result:
           data:
+            dashboardIdleGroupAfterMs: 600000
             isMobileServerEnabled: true
             isSchedulingEnabled: true
             isSessionsAutoRefreshPaused: true

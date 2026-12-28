@@ -8,6 +8,7 @@ import { type SessionInfo } from '#src/shared/business/model/session-model'
 
 type ParseRemoteEnvelopeOutcome = {
   agentsStdout: string
+  openCodePids: number[]
   rawBySessionIdJson: string
 }
 
@@ -51,6 +52,7 @@ export const sessionsClaudeSubagentParserServiceContractHarness = {
 
     return {
       agentsStdout: envelope.agentsStdout,
+      openCodePids: [...envelope.openCodePids],
       rawBySessionIdJson: sortedJsonUtil.stringify({ value: rawBySessionIdRecord }),
     }
   },

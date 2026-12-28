@@ -12,6 +12,7 @@ export type UsageWarning = {
 }
 
 export type MobileStateMessage = {
+  dashboardIdleGroupAfterMs?: number
   sessions: SessionSnapshot | null
   type: 'state'
   usage: UsageSnapshot
@@ -66,6 +67,7 @@ export type MobileConnectedDevice = {
 export type MobileDevicesUpdateListener = (devices: MobileConnectedDevice[]) => void
 
 export type MobileStateResponse = {
+  dashboardIdleGroupAfterMs?: number
   sessions: SessionSnapshot | null
   usage: UsageSnapshot
 }

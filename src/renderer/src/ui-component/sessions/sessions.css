@@ -242,6 +242,10 @@
   top: -1px;
 }
 
+.session-group-toggle .session-status-dot.is-busy {
+  animation: session-status-dot-pulse 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .session-finished-pulse::after {
     animation: none;
@@ -257,6 +261,10 @@
   }
 
   .session-subagents-toggle .session-status-dot.is-busy {
+    animation: none;
+  }
+
+  .session-group-toggle .session-status-dot.is-busy {
     animation: none;
   }
 
@@ -879,4 +887,97 @@
   line-height: 1.5;
   margin: 0;
   word-break: break-word;
+}
+
+.session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.session-group-toggle {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--session-idle);
+  border-radius: 8px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: 12px;
+  gap: 8px;
+  padding: 8px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.session-group-toggle:hover {
+  border-bottom-color: var(--ink-muted);
+  border-right-color: var(--ink-muted);
+  border-top-color: var(--ink-muted);
+}
+
+.session-group-toggle.is-busy {
+  border-left-color: var(--session-busy);
+}
+
+.session-group-toggle.is-waiting {
+  border-left-color: var(--session-waiting);
+}
+
+.session-group-toggle .session-host-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.session-group-toggle-chevron {
+  align-items: center;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.session-group-toggle-chevron svg {
+  transition: transform 0.15s ease;
+}
+
+.session-group-toggle.is-expanded .session-group-toggle-chevron svg {
+  transform: rotate(180deg);
+}
+
+.session-group-title {
+  color: var(--ink-primary);
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-path {
+  color: var(--ink-muted);
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-summary {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-group-grid {
+  align-items: start;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }

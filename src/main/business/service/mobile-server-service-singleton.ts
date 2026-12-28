@@ -110,6 +110,8 @@ export class _MobileServerService {
     const isRestartRequired = this._isRestartRequired({ port: settings.mobileServerPort })
 
     if (!isRestartRequired) {
+      this._broadcastStateMessage()
+
       return
     }
 
@@ -146,6 +148,10 @@ export class _MobileServerService {
     })
 
     return broadcaster
+  }
+
+  protected _broadcastStateMessage(): void {
+    this._broadcaster?.broadcast({ message: { ...mobileStateService.getSnapshot(), type: 'state' } })
   }
 
   protected _emitConnectedDevicesChanged(): void {

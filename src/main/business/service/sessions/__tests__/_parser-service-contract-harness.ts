@@ -5,6 +5,13 @@ import { errorUtil } from '#src/shared/util/error-util'
 type ParseOutcome = { errorMessage: string } | { sessions: SessionInfo[] }
 
 export const sessionsParserServiceContractHarness = {
+  excludeSessionsByPids: (params: { pids: number[]; sessions: SessionInfo[] }): string[] => {
+    const { pids, sessions } = params
+
+    return new SessionsParserService().excludeSessionsByPids({ pids: new Set(pids), sessions }).map((session) => {
+      return session.sessionId
+    })
+  },
   parseSessionEntries: (params: { stdout: string }): ParseOutcome => {
     const { stdout } = params
 

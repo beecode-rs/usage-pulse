@@ -1,5 +1,4 @@
-import { typeUtil } from '@beecode/msh-util'
-import { type ReactElement, useCallback, useEffect, useState } from 'react'
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { sessionPresentationService } from '#src/renderer/src/business/service/session-presentation-service'
 import { SessionRefreshService } from '#src/renderer/src/business/service/session-refresh-service'
@@ -11,6 +10,7 @@ import { SessionsFocusSupportFooter } from '#src/renderer/src/ui-component/sessi
 import { SessionsRefreshButton } from '#src/renderer/src/ui-component/sessions/refresh-button'
 import { SessionsRefreshProgressBar } from '#src/renderer/src/ui-component/sessions/refresh-progress-bar'
 import { SessionsSessionCard } from '#src/renderer/src/ui-component/sessions/session-card'
+import { SessionsSessionGroup } from '#src/renderer/src/ui-component/sessions/session-group'
 import { SessionsSettingsButton } from '#src/renderer/src/ui-component/sessions/settings-button'
 import { SessionsSettingsDialog } from '#src/renderer/src/ui-component/sessions/settings-dialog'
 import { SessionsSshHostsButton } from '#src/renderer/src/ui-component/sessions/ssh-hosts-button'
@@ -18,7 +18,6 @@ import { SessionsSshHostsDialog } from '#src/renderer/src/ui-component/sessions/
 import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
 import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
-import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { type SessionInfo, type SessionSnapshot, type UnreachableHost } from '#src/shared/business/model/session-model'
 import { SettingsModel } from '#src/shared/business/model/settings-model'
 import { constant as sharedConstant } from '#src/shared/util/constant'
@@ -30,14 +29,6 @@ const resolveHostErrorsLabel = (hosts: UnreachableHost[]): string => {
   })
 
   return `SSH host errors: ${hostParts.join(' · ')}`
-}
-
-const resolveSessionsWord = (count: number): string => {
-  if (count === 1) {
-    return 'session'
-  }
-
-  return 'sessions'
 }
 
 const resolveSubagentsWord = (count: number): string => {
@@ -62,34 +53,9 @@ const resolveDisplayedErrorMessage = (params: {
 }
 
 const resolveSummaryLabel = (sessions: SessionInfo[]): string => {
-  const counts = sessions.reduce<{ busy: number; idle: number; unknown: number; waiting: number }>(
-    (statusCounts, session) => {
-      switch (session.status) {
-        case SessionStatusMapper.BUSY: {
-          return { ...statusCounts, busy: statusCounts.busy + 1 }
-        }
-
-        case SessionStatusMapper.IDLE: {
-          return { ...statusCounts, idle: statusCounts.idle + 1 }
-        }
-
-        case SessionStatusMapper.UNKNOWN: {
-          return { ...statusCounts, unknown: statusCounts.unknown + 1 }
-        }
-
-        case SessionStatusMapper.WAITING: {
-          return { ...statusCounts, waiting: statusCounts.waiting + 1 }
-        }
-
-        default: {
-          throw typeUtil.exhaustiveError('unsupported session status [status]', session.status)
-        }
-      }
-    },
-    { busy: 0, idle: 0, unknown: 0, waiting: 0 },
-  )
+  const counts = sessionPresentationService.resolveStatusCounts({ sessions })
   const summaryParts = [
-    `${String(sessions.length)} ${resolveSessionsWord(sessions.length)}`,
+    `${String(sessions.length)} ${sessionPresentationService.resolveSessionsWord({ count: sessions.length })}`,
     `${String(counts.busy)} working`,
     `${String(counts.waiting)} waiting`,
     `${String(counts.idle)} idle`,
@@ -132,12 +98,19 @@ export const SessionsPage = (props: {
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [stopErrorMessage, setStopErrorMessage] = useState('')
   const [stuckSession, setStuckSession] = useState<SessionInfo | undefined>(undefined)
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(new Set<string>())
   const [expandedSessionKeys, setExpandedSessionKeys] = useState<Set<string>>(new Set<string>())
   const [expandedSubagentSessionKeys, setExpandedSubagentSessionKeys] = useState<Set<string>>(new Set<string>())
 
   const storeSnapshot = useCallback((nextSnapshot: SessionSnapshot): void => {
     setSnapshot(nextSnapshot)
     setSessionsFetchedAt(nextSnapshot.fetchedAt)
+    setExpandedGroupKeys((previousKeys) => {
+      return sessionPresentationService.resolveRetainedGroupKeys({
+        expandedGroupKeys: previousKeys,
+        snapshot: nextSnapshot,
+      })
+    })
     setExpandedSubagentSessionKeys((previousKeys) => {
       return sessionPresentationService.resolveRetainedSubagentKeys({
         expandedSubagentSessionKeys: previousKeys,
@@ -279,6 +252,12 @@ export const SessionsPage = (props: {
     [refreshSession],
   )
 
+  const handleToggleGroup = useCallback((groupKey: string): void => {
+    setExpandedGroupKeys((previousKeys) => {
+      return sessionPresentationService.resolveToggledSessionKey({ key: groupKey, keys: previousKeys })
+    })
+  }, [])
+
   const handleToggleSession = useCallback((session: SessionInfo): void => {
     const sessionKey = sessionPresentationService.resolveSessionKey({ session })
 
@@ -325,9 +304,32 @@ export const SessionsPage = (props: {
   }, [])
 
   const sessions = snapshot?.sessions ?? []
+  const layoutItems = useMemo(() => {
+    return sessionPresentationService.resolveSessionLayout({ sessions })
+  }, [sessions])
   const hasSnapshot = snapshot !== undefined
   const isEmpty = hasSnapshot && sessions.length === 0
   const displayedErrorMessage = resolveDisplayedErrorMessage({ fetchErrorMessage: errorMessage, snapshot })
+
+  const renderSessionCard = (session: SessionInfo): ReactElement => {
+    const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+
+    return (
+      <SessionsSessionCard
+        finishedAtMs={finishedAtBySessionId[session.sessionId]}
+        isExpanded={expandedSessionKeys.has(sessionKey)}
+        isRefreshing={refreshingSessionKeys.includes(sessionKey)}
+        isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
+        key={sessionKey}
+        onFocus={handleFocusSession}
+        onRefresh={handleRefreshSession}
+        onToggle={handleToggleSession}
+        onToggleSubagents={handleToggleSubagents}
+        pulseMs={pulseMs}
+        session={session}
+      />
+    )
+  }
 
   return (
     <div className="sessions">
@@ -386,23 +388,33 @@ export const SessionsPage = (props: {
         {!hasSnapshot && displayedErrorMessage === '' && <p className="sessions-empty">Loading sessions…</p>}
         {!hasSnapshot && displayedErrorMessage !== '' && <p className="sessions-empty">Could not load sessions</p>}
         {isEmpty && <p className="sessions-empty">No active sessions</p>}
-        {sessions.map((session) => {
-          const sessionKey = sessionPresentationService.resolveSessionKey({ session })
+        {layoutItems.map((item) => {
+          if (item.kind === 'session') {
+            return renderSessionCard(item.session)
+          }
+
+          const { group } = item
+          const isExpanded = expandedGroupKeys.has(group.key)
+          const visibleSessions = sessionPresentationService.resolveVisibleGroupSessions({ group, isExpanded })
 
           return (
-            <SessionsSessionCard
-              finishedAtMs={finishedAtBySessionId[session.sessionId]}
-              isExpanded={expandedSessionKeys.has(sessionKey)}
-              isRefreshing={refreshingSessionKeys.includes(sessionKey)}
-              isSubagentsExpanded={expandedSubagentSessionKeys.has(sessionKey)}
-              key={sessionKey}
-              onFocus={handleFocusSession}
-              onRefresh={handleRefreshSession}
-              onToggle={handleToggleSession}
-              onToggleSubagents={handleToggleSubagents}
-              pulseMs={pulseMs}
-              session={session}
-            />
+            <SessionsSessionGroup
+              hostLabel={group.hostLabel}
+              isExpanded={isExpanded}
+              key={group.key}
+              onToggle={() => {
+                handleToggleGroup(group.key)
+              }}
+              path={group.cwd}
+              status={sessionPresentationService.resolveSessionsStatus({ sessions: group.sessions })}
+              summaryLabel={sessionPresentationService.resolveSessionGroupSummary({
+                hiddenCount: group.sessions.length - visibleSessions.length,
+                sessions: group.sessions,
+              })}
+              title={sessionPresentationService.resolveProjectLabel({ cwd: group.cwd })}
+            >
+              <>{visibleSessions.map(renderSessionCard)}</>
+            </SessionsSessionGroup>
           )
         })}
       </main>

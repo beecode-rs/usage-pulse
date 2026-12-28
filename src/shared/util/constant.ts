@@ -69,6 +69,11 @@ export const constant = {
       timeoutMs: 10000,
     },
   },
+  dashboardIdleGroup: {
+    defaultMs: 10 * 60_000,
+    maxMs: 240 * 60_000,
+    minMs: 0,
+  },
   fiveHourWindowMs,
   maxWindowScheduleTriggerPreset,
   mobileServer: {

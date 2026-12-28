@@ -51,6 +51,7 @@ export type SettingsData = {
 }
 
 export class SettingsModel {
+  dashboardIdleGroupAfterMs = constant.dashboardIdleGroup.defaultMs
   isMobileServerEnabled = constant.mobileServer.defaultIsEnabled
   isSchedulingEnabled = constant.scheduling.defaultIsEnabled
   isSessionsAutoRefreshPaused = constant.sessionsAutoRefresh.defaultIsPaused

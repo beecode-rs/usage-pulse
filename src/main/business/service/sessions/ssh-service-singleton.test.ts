@@ -125,8 +125,9 @@ case "$remoteCommand" in
       exit 1
     fi
     if [ -n "$USAGE_PULSE_SSH_CLAUDE_SUBAGENTS" ]; then
-      printf '%s\\n' '[{"cwd":"/remote","kind":"interactive","name":"Long-lived sleeping subagents","pid":7,"sessionId":"cc-remote","startedAt":1797166998848,"status":"busy"}]'
+      printf '%s\\n' '[{"cwd":"/remote","kind":"interactive","name":"Long-lived sleeping subagents","pid":7,"sessionId":"cc-remote","startedAt":1797166998848,"status":"busy"},{"cwd":"/remote-op","kind":"interactive","name":"opencode-remote","pid":8,"sessionId":"cc-shadow","startedAt":1797166998849,"status":"busy"}]'
       printf '\\n${constant.sessions.ssh.claudeSubagentsEnvelopeMarker}\\n'
+      printf '${constant.sessions.ssh.claudeOpenCodePidMarker}\\t8\\n'
       printf '${constant.sessions.ssh.claudeSubagentsSessionMarker}\\tcc-remote\\n'
       printf '${constant.sessions.ssh.claudeSubagentsMetaMarker}\\taaf0c73450e0b2a16\\t2026-12-13T13:05:18.067Z\\t2026-12-13T13:05:31.246Z\\tGLM-5.3\\n'
       printf '%s\\n' '{"agentType":"claude","description":"Sleep for one hour","finished":true,"model":"GLM-5.3[1m]","toolUseId":"call_1"}'
@@ -706,6 +707,8 @@ describe.skipIf(osUtil.resolvePlatform() === OS.WINDOWS)(
         })
 
         expect(merged.errorMessage).toBeUndefined()
+        // cc-shadow is the claude process behind the opencode session.
+        expect(resolveSessionIds(merged.sessions)).toEqual(['cc-remote', 'ses_op_remote'])
         expect(claudeSession?.hostId).toBe('host-1')
         expect(claudeSession?.hostLabel).toBe('ssh://box')
         expect(claudeSession?.subagents).toEqual([

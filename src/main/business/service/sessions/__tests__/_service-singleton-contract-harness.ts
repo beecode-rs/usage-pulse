@@ -30,6 +30,7 @@ export class SessionsServiceContractHarness extends _SessionsService {
   macOsGhosttyTtyFocusOutcome: GhosttyFocusOutcomeMapper = GhosttyFocusOutcomeMapper.MISSING
   macOsGhosttyTtySupport = false
   macOsTmuxClientBundlePathByTty: Record<string, string> = {}
+  openCodePids: number[] = []
   openCodeSessions: SessionInfo[] | undefined
   readonly companionFocusCalls: { host?: SshHostConfig; sessionName: string }[] = []
   readonly localInterruptCalls: string[] = []
@@ -206,6 +207,10 @@ export class SessionsServiceContractHarness extends _SessionsService {
     }
 
     return Promise.resolve(this.openCodeSessions)
+  }
+
+  protected override _fetchOpenCodePids(): Promise<Set<number>> {
+    return Promise.resolve(new Set(this.openCodePids))
   }
 
   protected override _enrichClaudeSubagents(params: { sessions: SessionInfo[] }): Promise<SessionInfo[]> {

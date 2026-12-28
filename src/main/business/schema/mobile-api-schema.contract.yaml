@@ -471,6 +471,19 @@ methods:
           success: false
   parseWsMessageJson:
     terms:
+      # The state message keeps the dashboard's idle group threshold. The schema
+      # is also what the server serializes through, so an undeclared key would
+      # never reach the phone.
+      - params:
+          - message:
+              dashboardIdleGroupAfterMs: 600000
+              sessions: null
+              type: state
+              usage:
+                providers: []
+        result:
+          dataJson: '{"dashboardIdleGroupAfterMs":600000,"sessions":null,"type":"state","usage":{"providers":[]}}'
+          success: true
       # machineHostname survives the parse on the sessions-snapshot variant, on
       # every kind of session: a remote claude session (with pid), a local
       # pid-less opencode session, and a remote session whose hostname the

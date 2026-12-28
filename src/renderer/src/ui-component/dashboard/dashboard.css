@@ -10,6 +10,27 @@
   word-break: break-word;
 }
 
+.dashboard-page .dashboard-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.dashboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dashboard-section-title {
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  margin: 0;
+  text-transform: uppercase;
+}
+
 .dashboard-page .dashboard-grid {
   align-items: start;
 }
@@ -337,4 +358,13 @@
 
 .dashboard-session-box .session-card-chips {
   margin-top: 0;
+}
+
+.dashboard-page .session-group-grid {
+  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+
+.dashboard-page .session-group-summary {
+  margin-left: auto;
 }
