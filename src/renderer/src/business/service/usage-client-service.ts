@@ -1,8 +1,17 @@
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
+import type { UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import type { SettingsUpdateListener, UsageSnapshot, UsageUpdateListener } from '#src/shared/business/model/usage-model'
 
 export const usageClientService = {
+  getHistory: (params: {
+    groupIndex: number
+    trackerId: string
+    windowKind: UsageWindowKindMapper
+  }): Promise<UsageHistoryGroupDetailModel> => {
+    return window.usageApi.getHistory(params)
+  },
   getSettings: (): Promise<SettingsModel> => {
     return window.usageApi.getSettings()
   },

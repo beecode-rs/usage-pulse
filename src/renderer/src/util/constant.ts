@@ -1,6 +1,8 @@
 import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-trigger-day-mapper-enum'
 import { SoundNameMapper } from '#src/shared/business/enum/sound-name-mapper-enum'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { appTitleUtil } from '#src/shared/util/app-title-util'
+import { constant as sharedConstant } from '#src/shared/util/constant'
 
 type SessionSoundTone = {
   durationSeconds: number
@@ -132,6 +134,7 @@ export const constant = {
   },
   icon: {
     defaultSizePx: 15,
+    historySizePx: 12,
     peakSizePx: 13,
     providerDashboardSizePx: 15,
     providerDefaultSizePx: 18,
@@ -210,8 +213,19 @@ export const constant = {
     fastNowTickIntervalMs: 1000,
     nowTickIntervalMs: 30_000,
   },
+  usageHistory: {
+    chart: {
+      heightPx: 120,
+      maxUsedPercent: 100,
+      paddingPx: 4,
+      widthPx: 360,
+    },
+  },
   usageMeter: {
-    quotaWindowLabels: ['MCP quota', 'Weekly'],
+    quotaWindowLabels: [
+      sharedConstant.usageWindowKind.labels[UsageWindowKindMapper.MCP_QUOTA],
+      sharedConstant.usageWindowKind.labels[UsageWindowKindMapper.WEEKLY_LIMIT],
+    ],
   },
   usagePace: {
     maxStepCount: 5,

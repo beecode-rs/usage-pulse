@@ -5,6 +5,7 @@ import { type UsageProvider } from '#src/main/business/service/usage-provider/in
 import { httpUtil } from '#src/main/util/http-util'
 import { objectUtil } from '#src/main/util/object-util'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { TrackerConfig } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageWindow } from '#src/shared/business/model/usage-model'
@@ -158,7 +159,7 @@ export class UsageProviderZai implements UsageProvider {
     const { limits } = params
     const windows = [
       this._buildWindow({
-        expectedLabel: '5-hour window',
+        expectedLabel: constant.usageWindowKind.labels[UsageWindowKindMapper.FIVE_HOUR_WINDOW],
         limitRecord: this._findLimitRecord({
           limitNumber: 5,
           limits,
@@ -186,7 +187,10 @@ export class UsageProviderZai implements UsageProvider {
     return this._stampMcpAmounts({
       limitRecord,
       window: this._stampCalendarMonthWindowMs({
-        window: this._buildWindow({ expectedLabel: 'MCP quota', limitRecord }),
+        window: this._buildWindow({
+          expectedLabel: constant.usageWindowKind.labels[UsageWindowKindMapper.MCP_QUOTA],
+          limitRecord,
+        }),
       }),
     })
   }

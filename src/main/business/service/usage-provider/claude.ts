@@ -7,6 +7,7 @@ import { httpUtil } from '#src/main/util/http-util'
 import { objectUtil } from '#src/main/util/object-util'
 import { validationUtil } from '#src/main/util/validation-util'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { TrackerConfig } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import type { UsageWindow } from '#src/shared/business/model/usage-model'
@@ -90,7 +91,7 @@ export class UsageProviderClaude implements UsageProvider {
   protected _buildWindows(params: { usageResponse: z.infer<typeof usageResponseSchema> }): UsageWindow[] {
     const { usageResponse } = params
     const fiveHourWindow = this._buildWindow({
-      label: '5-hour window',
+      label: constant.usageWindowKind.labels[UsageWindowKindMapper.FIVE_HOUR_WINDOW],
       section: usageResponse.five_hour,
       windowMs: constant.fiveHourWindowMs,
     })
@@ -101,7 +102,7 @@ export class UsageProviderClaude implements UsageProvider {
 
     const windows: UsageWindow[] = [fiveHourWindow]
     const weeklyWindow = this._buildWindow({
-      label: 'Weekly',
+      label: constant.usageWindowKind.labels[UsageWindowKindMapper.WEEKLY_LIMIT],
       section: usageResponse.seven_day,
       windowMs: constant.sevenDayWindowMs,
     })

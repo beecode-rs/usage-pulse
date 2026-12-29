@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { UsageApiClient } from '#src/renderer/src/business/service/usage-api-client'
 import { IpcChannelMapper } from '#src/shared/business/enum/ipc-channel-mapper-enum'
 import type { OS } from '#src/shared/business/enum/os-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import {
   type MobileConnectedDevice,
   type MobileDevicesUpdateListener,
@@ -27,6 +28,7 @@ import {
   type UpdateStatus,
   type UpdateStatusListener,
 } from '#src/shared/business/model/update-model'
+import { type UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import {
   type SettingsUpdateListener,
   type UsageSnapshot,
@@ -45,6 +47,13 @@ const usageApi: UsageApiClient = {
   },
   focusSession: (params: { cwd: string; hostId?: string; name?: string; pid?: number }): Promise<void> => {
     return ipcRenderer.invoke(IpcChannelMapper.SESSIONS_FOCUS, params)
+  },
+  getHistory: (params: {
+    groupIndex: number
+    trackerId: string
+    windowKind: UsageWindowKindMapper
+  }): Promise<UsageHistoryGroupDetailModel> => {
+    return ipcRenderer.invoke(IpcChannelMapper.USAGE_GET_HISTORY, params)
   },
   getMobileDevices: (): Promise<MobileConnectedDevice[]> => {
     return ipcRenderer.invoke(IpcChannelMapper.MOBILE_GET_DEVICES)

@@ -1,0 +1,116 @@
+# Contract for the usage history repository over a real temporary sql.js
+# database: every scenario in __tests__/_usage-history-repo-contract-harness.ts
+# sets the data source holder up on a fresh temporary file, drives the real
+# usageHistoryRepoSingleton() and tears the database and the folder down again.
+subject: usageHistoryRepoContractHarness
+subjectType: function
+module: ./__tests__/_usage-history-repo-contract-harness.js
+methods:
+  findFramesNewestFirst:
+    terms:
+      # Two stored frames come back distinct, newest windowEndAt first, as
+      # { windowEndAt, windowStartAt } groups; the two samples of one frame
+      # (distinct fetchedAt, the unique key) collapse into one frame.
+      - params:
+          - trackerId: tracker-a
+            windowKind: five_hour_window
+            frames:
+              - windowEndAt: 5000
+                windowStartAt: 1000
+                samples:
+                  - fetchedAt: 1000
+                    usedPercent: 10
+                  - fetchedAt: 2000
+                    usedPercent: 20
+              - windowEndAt: 9000
+                windowStartAt: 5000
+                samples:
+                  - fetchedAt: 3000
+                    usedPercent: 30
+                  - fetchedAt: 4000
+                    usedPercent: 40
+        result:
+          - windowEndAt: 9000
+            windowStartAt: 5000
+          - windowEndAt: 5000
+            windowStartAt: 1000
+  createManyIgnoresDuplicate:
+    terms:
+      # The same sample inserted twice leaves one frame with one sample: the
+      # unique (fetchedAt, trackerId, windowKind) row is ignored, not duplicated.
+      - params: []
+        result:
+          frames:
+            - windowEndAt: 5000
+              windowStartAt: 1000
+          samples:
+            - fetchedAt: 1000
+              totalAmount: !undefined
+              trackerId: tracker-a
+              usedAmount: !undefined
+              usedPercent: 10
+              windowEndAt: 5000
+              windowKind: five_hour_window
+              windowStartAt: 1000
+  findManyByFrameOldestFirst:
+    terms:
+      # Samples of one frame come back oldest fetchedAt first; a sample stored
+      # without amounts reads back with undefined, never null.
+      - params: []
+        result:
+          - fetchedAt: 1000
+            totalAmount: 100
+            trackerId: tracker-a
+            usedAmount: 10
+            usedPercent: 10
+            windowEndAt: 5000
+            windowKind: five_hour_window
+            windowStartAt: 1000
+          - fetchedAt: 2000
+            totalAmount: !undefined
+            trackerId: tracker-a
+            usedAmount: !undefined
+            usedPercent: 20
+            windowEndAt: 5000
+            windowKind: five_hour_window
+            windowStartAt: 1000
+          - fetchedAt: 3000
+            totalAmount: 100
+            trackerId: tracker-a
+            usedAmount: 30
+            usedPercent: 30
+            windowEndAt: 5000
+            windowKind: five_hour_window
+            windowStartAt: 1000
+  removeOlderThanRemovesOnlyOlder:
+    terms:
+      # removeOlderThan(1500) deletes the sample fetched at 1000 only: the frame
+      # stays with its later sample.
+      - params: []
+        result:
+          frames:
+            - windowEndAt: 5000
+              windowStartAt: 1000
+          samples:
+            - fetchedAt: 2000
+              totalAmount: !undefined
+              trackerId: tracker-a
+              usedAmount: !undefined
+              usedPercent: 20
+              windowEndAt: 5000
+              windowKind: five_hour_window
+              windowStartAt: 1000
+  framesDoNotMixAcrossTrackersOrKinds:
+    terms:
+      # findFrames answers only the frames of the asked tracker and kind.
+      - params: []
+        result:
+          trackerAFiveHour:
+            - windowEndAt: 9000
+              windowStartAt: 1000
+          trackerAWeekly:
+            - windowEndAt: 9000
+              windowStartAt: 2000
+          trackerBFiveHour:
+            - windowEndAt: 9000
+              windowStartAt: 3000

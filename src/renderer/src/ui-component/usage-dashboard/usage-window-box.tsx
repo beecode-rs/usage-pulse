@@ -1,22 +1,26 @@
 import { type ReactElement, useEffect, useState } from 'react'
 
 import { MenuStatusService } from '#src/renderer/src/business/service/menu-status-service'
+import { UsageDashboardHistoryButton } from '#src/renderer/src/ui-component/usage-dashboard/history-button'
 import { UsageDashboardUsageBar } from '#src/renderer/src/ui-component/usage-dashboard/usage-bar'
 import { constant } from '#src/renderer/src/util/constant'
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import { UsagePaceUtil } from '#src/renderer/src/util/usage-pace-util'
 import { usageResetUtil } from '#src/renderer/src/util/usage-reset-util'
 import { usageWindowUtil } from '#src/renderer/src/util/usage-window-util'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 
 export const UsageDashboardUsageWindowBox = (props: {
+  onOpenHistory?: (params: { windowKind: UsageWindowKindMapper }) => void
   resetAt?: number
   title: string
   totalAmount?: number
   usedAmount?: number
   usedPercent: number
+  windowKind?: UsageWindowKindMapper
   windowMs: number
 }): ReactElement => {
-  const { resetAt, title, totalAmount, usedAmount, usedPercent, windowMs } = props
+  const { onOpenHistory, resetAt, title, totalAmount, usedAmount, usedPercent, windowKind, windowMs } = props
   const [now, setNow] = useState(() => {
     return Date.now()
   })
@@ -71,7 +75,17 @@ export const UsageDashboardUsageWindowBox = (props: {
 
   return (
     <div className={resolveBoxClassName()}>
-      <span className="usage-window-box-title">{title}</span>
+      <div className="usage-window-box-title-row">
+        <span className="usage-window-box-title">{title}</span>
+        {windowKind !== undefined && onOpenHistory !== undefined && (
+          <UsageDashboardHistoryButton
+            label={title}
+            onClick={() => {
+              onOpenHistory({ windowKind })
+            }}
+          />
+        )}
+      </div>
       <UsageDashboardUsageBar
         ariaLabel={`${title} usage`}
         fillColor={paceFillColor}

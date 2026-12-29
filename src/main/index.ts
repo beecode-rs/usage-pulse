@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import 'reflect-metadata'
 
 import { appBootstrap } from '#src/main/app-boot/app-bootstrap'
 import { triggerWorker } from '#src/main/app-boot/trigger-worker'
