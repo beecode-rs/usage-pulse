@@ -1,6 +1,7 @@
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { ScheduleTriggerDayMapper } from '#src/shared/business/enum/schedule-trigger-day-mapper-enum'
 import { SoundNameMapper } from '#src/shared/business/enum/sound-name-mapper-enum'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { ProviderCatalogEntry } from '#src/shared/business/model/provider-catalog-model'
 import type { ScheduleTriggerPreset } from '#src/shared/business/model/schedule-trigger-model'
 import type { TrackerTriggerDefaults } from '#src/shared/business/model/tracker-trigger-model'
@@ -26,6 +27,12 @@ const trackerTriggerDefaultsByProviderId: Record<ProviderIdMapper, TrackerTrigge
     defaultModel: 'glm-5.3-flash',
     defaultPrompt: trackerTriggerDefaultPrompt,
   },
+}
+
+const usageWindowKindLabels: Record<UsageWindowKindMapper, string> = {
+  [UsageWindowKindMapper.FIVE_HOUR_WINDOW]: '5-hour window',
+  [UsageWindowKindMapper.MCP_QUOTA]: 'MCP quota',
+  [UsageWindowKindMapper.WEEKLY_LIMIT]: 'Weekly',
 }
 
 const maxWindowScheduleTriggerPreset: ScheduleTriggerPreset = {
@@ -182,6 +189,9 @@ export const constant = {
     fillingUpPercent: 70,
     highUsagePercent: 85,
     limitReachedPercent: 95,
+  },
+  usageWindowKind: {
+    labels: usageWindowKindLabels,
   },
   waitingSound: {
     defaultId: SoundNameMapper.CHIME,

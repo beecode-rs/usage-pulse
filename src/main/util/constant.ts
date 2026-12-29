@@ -395,6 +395,10 @@ end tell`,
     downloadPartialFileSuffix: '.part',
     installStderrTailMaxLength: 2048,
   },
+  usageHistory: {
+    databaseFileName: 'usage-pulse-history.sqlite',
+    retentionDays: 180,
+  },
   usagePoll: {
     fiveHourResetPollDelayMs: 30_000,
     transientRetryDelaysMs: [30_000, 60_000, 120_000],

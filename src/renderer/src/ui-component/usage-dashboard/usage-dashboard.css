@@ -832,3 +832,71 @@ body {
 .remote-server-test-message.is-error {
   color: var(--meter-critical);
 }
+
+.usage-window-box-title-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.usage-bar-label-group {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.usage-dashboard-history-button {
+  background: transparent;
+  border: none;
+  color: var(--ink-muted);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 0;
+}
+
+.usage-dashboard-history-button:hover {
+  color: var(--ink-primary);
+}
+
+.usage-history-panel {
+  max-width: 560px;
+}
+
+.usage-history-nav {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.usage-history-nav-label {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.usage-history-frame,
+.usage-history-stats {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  margin: 0;
+}
+
+.usage-history-chart {
+  width: 100%;
+}
+
+.usage-history-chart-grid {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+.usage-history-chart-line {
+  fill: none;
+  stroke: var(--meter-accent);
+  stroke-width: 2;
+}
+
+.usage-history-chart-point {
+  fill: var(--meter-accent);
+}

@@ -1,4 +1,5 @@
 import type { OS } from '#src/shared/business/enum/os-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { MobileConnectedDevice, MobileDevicesUpdateListener } from '#src/shared/business/model/mobile-api-model'
 import type {
   ScheduleTriggerRegistrationHealth,
@@ -18,6 +19,7 @@ import type {
   UpdateStatus,
   UpdateStatusListener,
 } from '#src/shared/business/model/update-model'
+import type { UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import type { SettingsUpdateListener, UsageSnapshot, UsageUpdateListener } from '#src/shared/business/model/usage-model'
 
 export type UsageApiClient = {
@@ -25,6 +27,11 @@ export type UsageApiClient = {
   clearTriggerRunLogs: (params: { triggerId: string }) => Promise<void>
   downloadUpdate: () => Promise<UpdateDownloadResult>
   focusSession: (params: { cwd: string; hostId?: string; name?: string; pid?: number }) => Promise<void>
+  getHistory: (params: {
+    groupIndex: number
+    trackerId: string
+    windowKind: UsageWindowKindMapper
+  }) => Promise<UsageHistoryGroupDetailModel>
   getMobileDevices: () => Promise<MobileConnectedDevice[]>
   getPlatform: () => Promise<OS>
   getSessionsSnapshot: () => Promise<SessionSnapshot | undefined>

@@ -54,6 +54,7 @@ export const ipcRouter = {
     ipcMain.handle(IpcChannelMapper.UPDATE_RESTART, ipcUpdate.restart)
 
     // usage
+    ipcMain.handle(IpcChannelMapper.USAGE_GET_HISTORY, ipcUsage.getHistory)
     ipcMain.handle(IpcChannelMapper.USAGE_GET_SNAPSHOT, ipcUsage.getSnapshot)
     ipcMain.handle(IpcChannelMapper.USAGE_REFRESH, ipcUsage.refresh)
     ipcMain.handle(IpcChannelMapper.USAGE_REFRESH_TRACKER, ipcUsage.refreshTracker)
@@ -105,6 +106,7 @@ export const ipcRouter = {
     ipcMain.removeHandler(IpcChannelMapper.UPDATE_RESTART)
 
     // usage
+    ipcMain.removeHandler(IpcChannelMapper.USAGE_GET_HISTORY)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_GET_SNAPSHOT)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_REFRESH)
     ipcMain.removeHandler(IpcChannelMapper.USAGE_REFRESH_TRACKER)

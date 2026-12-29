@@ -6,13 +6,16 @@ import { TrackerAddTrackerDialog } from '#src/renderer/src/ui-component/tracker/
 import { TrackerRemoteServerSettingsDialog } from '#src/renderer/src/ui-component/tracker/remote-server-settings-dialog'
 import { TrackerSettingsDialog } from '#src/renderer/src/ui-component/tracker/settings-dialog'
 import { UsageDashboardAddButton } from '#src/renderer/src/ui-component/usage-dashboard/add-button'
+import { UsageDashboardHistoryDialog } from '#src/renderer/src/ui-component/usage-dashboard/history-dialog'
 import { UsageDashboardProviderUsageCard } from '#src/renderer/src/ui-component/usage-dashboard/provider-usage-card'
 import { UsageDashboardRemoteServerCard } from '#src/renderer/src/ui-component/usage-dashboard/remote-server-card'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { constant } from '#src/renderer/src/util/constant'
 import { RemoteServerConnectionStatus } from '#src/shared/business/enum/remote-server-connection-status-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
+import type { UsageHistoryTargetModel } from '#src/shared/business/model/usage-history-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
 import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 
@@ -22,6 +25,7 @@ export const UsageDashboard = (): ReactElement => {
   const [isAddOpen, setIsAddOpen] = useState(false)
   const [openTrackerId, setOpenTrackerId] = useState<string | undefined>(undefined)
   const [openRemoteServerId, setOpenRemoteServerId] = useState<string | undefined>(undefined)
+  const [historyTarget, setHistoryTarget] = useState<UsageHistoryTargetModel | undefined>(undefined)
   const [refreshingTrackerIds, setRefreshingTrackerIds] = useState<string[]>([])
   const [triggerResultByTrackerId, setTriggerResultByTrackerId] = useState<
     Record<string, TrackerTriggerResult | undefined>
@@ -93,6 +97,22 @@ export const UsageDashboard = (): ReactElement => {
 
     setOpenTrackerId(trackerId)
   }, [])
+
+  const handleOpenHistory = useCallback(
+    (params: { trackerId: string; windowKind: UsageWindowKindMapper }): void => {
+      const { trackerId, windowKind } = params
+      const providerSnapshot = snapshot?.providers.find((candidate) => {
+        return candidate.trackerId === trackerId
+      })
+
+      if (providerSnapshot === undefined) {
+        return
+      }
+
+      setHistoryTarget({ trackerId, trackerName: providerSnapshot.trackerName, windowKind })
+    },
+    [snapshot],
+  )
 
   const handleRefreshTracker = useCallback(
     (params: { trackerId: string }): void => {
@@ -184,6 +204,7 @@ export const UsageDashboard = (): ReactElement => {
               isAutoRefreshPaused={isAutoRefreshPaused}
               isTriggering={providerSnapshot.isTriggering ?? false}
               nowMs={nowMs}
+              onOpenHistory={handleOpenHistory}
               onOpenSettings={handleOpenProviderSettings}
               onRefresh={handleRefreshTracker}
               onToggleAutoRefresh={handleToggleAutoRefresh}
@@ -260,6 +281,14 @@ export const UsageDashboard = (): ReactElement => {
             void loadSettings()
           }}
           remoteServerId={openRemoteServerId}
+        />
+      )}
+      {historyTarget !== undefined && (
+        <UsageDashboardHistoryDialog
+          onClose={() => {
+            setHistoryTarget(undefined)
+          }}
+          target={historyTarget}
         />
       )}
     </div>

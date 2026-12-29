@@ -1,0 +1,114 @@
+# Contract for the usage history service over a real temporary sql.js
+# database: every scenario in __tests__/_usage-history-service-contract-harness.ts
+# sets the data source holder up on a fresh temporary file, drives a fresh
+# new _UsageHistoryService() and tears the database and the folder down again.
+# Each function answers a flat summary of the history group (top-level scalars
+# and arrays of scalars), because the contractor compares top-level values only.
+subject: usageHistoryServiceContractHarness
+subjectType: function
+module: ./__tests__/_usage-history-service-contract-harness.js
+methods:
+  recordsOneFetchForTheSameSnapshot:
+    terms:
+      # The bus emits one snapshot many times: recording it twice leaves one
+      # frame with one sample, because the remembered fetch moment is skipped.
+      - params: []
+        result:
+          groupCount: 1
+          groupIndex: 0
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 1000
+          usedPercents:
+            - 10
+  recordsAnotherSampleForALaterFetch:
+    terms:
+      # A later fetch of the same window adds a second sample to the same
+      # frame, oldest fetchedAt first.
+      - params: []
+        result:
+          groupCount: 1
+          groupIndex: 0
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 1000
+            - 2000
+          usedPercents:
+            - 10
+            - 20
+  skipsAWindowWithoutResetAt:
+    terms:
+      # A window without resetAt has no time frame and is not recorded: only
+      # the window with resetAt reaches the frame.
+      - params: []
+        result:
+          groupCount: 1
+          groupIndex: 0
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 1000
+          usedPercents:
+            - 20
+  skipsARemoteProvider:
+    terms:
+      # A provider of a remote desktop is not recorded: the tracker has no
+      # history and the empty shape comes back with the asked index.
+      - params: []
+        result:
+          groupCount: 0
+          groupIndex: 0
+          groupWindowEndAt: !undefined
+          groupWindowStartAt: !undefined
+          sampleFetchedAts: []
+          usedPercents: []
+  skipsAnUnknownLabel:
+    terms:
+      # A window whose label matches no kind is not recorded.
+      - params: []
+        result:
+          groupCount: 0
+          groupIndex: 0
+          groupWindowEndAt: !undefined
+          groupWindowStartAt: !undefined
+          sampleFetchedAts: []
+          usedPercents: []
+  clampsAGroupIndexPastTheEnd:
+    terms:
+      # Two frames are newest first; index 10 clamps to the last one (the
+      # oldest frame) and the answer carries the clamped index.
+      - params: []
+        result:
+          groupCount: 2
+          groupIndex: 1
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 1000
+          usedPercents:
+            - 10
+  answersTheEmptyShapeForATrackerWithoutHistory:
+    terms:
+      # No frame: the empty shape with groupCount 0 and no group, the asked
+      # index echoed back.
+      - params: []
+        result:
+          groupCount: 0
+          groupIndex: 3
+          groupWindowEndAt: !undefined
+          groupWindowStartAt: !undefined
+          sampleFetchedAts: []
+          usedPercents: []
+  removesSamplesOlderThanRetention:
+    terms:
+      # The first write of a fresh service runs retention: a seeded sample
+      # older than retentionDays is removed and only the sample of now stays
+      # (its times are relative to now, so only the count and percent are
+      # compared).
+      - params: []
+        result:
+          groupCount: 1
+          usedPercents:
+            - 10

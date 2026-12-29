@@ -1,17 +1,21 @@
 import { type CSSProperties, type ReactElement } from 'react'
 
 import { usageSeverityService } from '#src/renderer/src/business/service/usage-severity-service'
+import { UsageDashboardHistoryButton } from '#src/renderer/src/ui-component/usage-dashboard/history-button'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 
 export const UsageDashboardUsageBar = (props: {
   ariaLabel?: string
   fillAnchor?: 'left' | 'right'
   fillColor?: string
   label: string
+  onOpenHistory?: (params: { windowKind: UsageWindowKindMapper }) => void
   percent: number
   valueText?: string
   valueTooltip?: string
+  windowKind?: UsageWindowKindMapper
 }): ReactElement => {
-  const { ariaLabel, fillAnchor, fillColor, label, percent, valueText, valueTooltip } = props
+  const { ariaLabel, fillAnchor, fillColor, label, onOpenHistory, percent, valueText, valueTooltip, windowKind } = props
   const clampedPercent = Math.min(Math.max(percent, 0), 100)
   const resolvedAriaLabel = ariaLabel ?? `${label} usage`
   const resolvedFillColor = fillColor ?? usageSeverityService.resolveSeverityColorVar(clampedPercent)
@@ -27,6 +31,24 @@ export const UsageDashboardUsageBar = (props: {
     return { backgroundColor: resolvedFillColor, width: fillWidth }
   }
 
+  const renderLabel = (): ReactElement => {
+    if (windowKind === undefined || onOpenHistory === undefined) {
+      return <span className="usage-bar-label">{label}</span>
+    }
+
+    return (
+      <span className="usage-bar-label-group">
+        <span className="usage-bar-label">{label}</span>
+        <UsageDashboardHistoryButton
+          label={label}
+          onClick={() => {
+            onOpenHistory({ windowKind })
+          }}
+        />
+      </span>
+    )
+  }
+
   return (
     <div
       aria-label={resolvedAriaLabel}
@@ -37,7 +59,7 @@ export const UsageDashboardUsageBar = (props: {
       role="meter"
     >
       <div className="usage-bar-header">
-        <span className="usage-bar-label">{label}</span>
+        {renderLabel()}
         <span className="usage-bar-value" data-tooltip={valueTooltip}>
           {resolvedValueText}
         </span>

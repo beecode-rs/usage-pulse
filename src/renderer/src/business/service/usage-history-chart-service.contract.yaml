@@ -1,0 +1,208 @@
+# Contract for usageHistoryChartService.
+# The service maps history samples to plot points of the SVG chart. x follows the
+# time frame from windowStartAt to windowEndAt across the padded width, y follows
+# usedPercent from the bottom edge (0) to the top edge (maxUsedPercent). Both axes
+# clamp to the padded box. Every size comes from constant.usageHistory.chart, so
+# with widthPx 360, heightPx 120, paddingPx 4 and maxUsedPercent 100 the box runs
+# from x 4 to 356 and from y 4 (top) to 116 (bottom).
+# All terms use a frame of 3600000 ms (windowStartAt 0, windowEndAt 3600000) unless
+# stated, so fetchedAt in ms reads as the share of the frame directly.
+subject: usageHistoryChartService
+module: ./usage-history-chart-service.js
+subjectType: function
+methods:
+  resolvePlotPoints:
+    terms:
+      # 0 percent sits on the bottom edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 116
+      # maxUsedPercent sits on the top edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 100
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 4
+      # A sample at the frame start sits on the left edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 60
+      # A sample at the frame end sits on the right edge.
+      - params:
+          - samples:
+              - fetchedAt: 3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 356
+            y: 60
+      # Half the frame in is half the inner width in (4 + 176).
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 180
+            y: 60
+      # A sample fetched before the frame start clamps to the left edge.
+      - params:
+          - samples:
+              - fetchedAt: -3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 60
+      # A sample fetched after the frame end clamps to the right edge.
+      - params:
+          - samples:
+              - fetchedAt: 7200000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 356
+            y: 60
+      # A percent above maxUsedPercent clamps to the top edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 150
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 4
+      # A percent below 0 clamps to the bottom edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: -20
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 116
+      # A frame of zero length puts every sample on the left edge.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 900000
+                usedPercent: 100
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 7200000
+                usedPercent: 0
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 0
+            windowStartAt: 0
+        result:
+          - x: 4
+            y: 60
+          - x: 4
+            y: 4
+          - x: 4
+            y: 116
+      # No sample gives no point.
+      - params:
+          - samples: []
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result: []
+  resolvePointsAttribute:
+    terms:
+      # Two points, bottom-left then top-right.
+      - params:
+          - points:
+              - x: 4
+                y: 116
+              - x: 356
+                y: 4
+        result: 4,116 356,4
+      # No point is the empty string.
+      - params:
+          - points: []
+        result: ''
+  resolvePeakUsedPercent:
+    terms:
+      # The peak of no sample is 0.
+      - params:
+          - samples: []
+        result: 0
+      # The peak of 10 and 55 is 55.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 10
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 1800000
+                usedPercent: 55
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+        result: 55
+      # The peak of a single sample is its own percent.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 37
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+        result: 37

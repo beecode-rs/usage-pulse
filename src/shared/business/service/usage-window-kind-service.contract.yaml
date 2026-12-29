@@ -1,0 +1,42 @@
+# Contract for usageWindowKindService.
+# resolveKind maps the label a provider reports for a usage window to the shared kind
+# the history storage keys on; resolveLabel answers the label of a kind. The labels
+# come from the shared constant, so the providers, the storage and the renderer agree
+# on one spelling per kind. A label no kind uses resolves to undefined, which lets the
+# history service skip a window it cannot file.
+subject: usageWindowKindService
+module: ./usage-window-kind-service.js
+subjectType: function
+methods:
+  resolveKind:
+    terms:
+      # The session window label resolves to its kind.
+      - params:
+          - label: 5-hour window
+        result: five_hour_window
+      # The MCP quota label resolves to its kind.
+      - params:
+          - label: MCP quota
+        result: mcp_quota
+      # The weekly limit label resolves to its kind.
+      - params:
+          - label: Weekly
+        result: weekly_limit
+      # A label no kind uses resolves to undefined.
+      - params:
+          - label: Daily
+        result: !undefined
+  resolveLabel:
+    terms:
+      # The session window kind answers its label.
+      - params:
+          - windowKind: five_hour_window
+        result: 5-hour window
+      # The MCP quota kind answers its label.
+      - params:
+          - windowKind: mcp_quota
+        result: MCP quota
+      # The weekly limit kind answers its label.
+      - params:
+          - windowKind: weekly_limit
+        result: Weekly

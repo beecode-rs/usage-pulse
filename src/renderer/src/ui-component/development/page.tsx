@@ -162,6 +162,10 @@ export const DevelopmentPage = (props: {
     }, constant.development.page.preview.refreshSpinMs)
   }
 
+  const handlePreviewOpenHistory = (): void => {
+    return
+  }
+
   const handlePreviewOpenSettings = (): void => {
     return
   }
@@ -185,6 +189,7 @@ export const DevelopmentPage = (props: {
         isRefreshing={isPreviewRefreshing}
         isTriggering={false}
         nowMs={resolvePreviewNowMs()}
+        onOpenHistory={handlePreviewOpenHistory}
         onOpenSettings={handlePreviewOpenSettings}
         onRefresh={handlePreviewRefresh}
         onToggleAutoRefresh={handlePreviewToggleAutoRefresh}

@@ -1,12 +1,13 @@
 import { singletonPattern } from '@beecode/msh-util'
 
 import { rxjsBusIpcForwarder } from '#src/main/controller/rxjs-bus/ipc-forwarder'
+import { rxjsBusUsageHistoryRecorder } from '#src/main/controller/rxjs-bus/usage-history-recorder'
 
 export class _RxjsBusRouter {
   protected readonly _subscriptions: { unsubscribe: () => void }[] = []
 
   register(): void {
-    this._subscriptions.push(...rxjsBusIpcForwarder.register())
+    this._subscriptions.push(...rxjsBusIpcForwarder.register(), ...rxjsBusUsageHistoryRecorder.register())
   }
 
   unregister(): void {

@@ -16,10 +16,12 @@ import { UsageDashboardUsageWindowBox } from '#src/renderer/src/ui-component/usa
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import { usageResetUtil } from '#src/renderer/src/util/usage-reset-util'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type TrackerConfig } from '#src/shared/business/model/settings-model'
 import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot } from '#src/shared/business/model/usage-model'
 import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
+import { usageWindowKindService } from '#src/shared/business/service/usage-window-kind-service'
 
 export const UsageDashboardProviderUsageCard = memo(
   (props: {
@@ -27,6 +29,7 @@ export const UsageDashboardProviderUsageCard = memo(
     isRefreshing: boolean
     isTriggering: boolean
     nowMs: number
+    onOpenHistory: (params: { trackerId: string; windowKind: UsageWindowKindMapper }) => void
     onOpenSettings: (params: { remoteServerId?: string; trackerId: string }) => void
     onRefresh: (params: { trackerId: string }) => void
     onToggleAutoRefresh: (params: { isAutoRefreshPaused: boolean; trackerId: string }) => void
@@ -42,6 +45,7 @@ export const UsageDashboardProviderUsageCard = memo(
       isRefreshing,
       isTriggering,
       nowMs,
+      onOpenHistory,
       onOpenSettings,
       onRefresh,
       onToggleAutoRefresh,
@@ -78,6 +82,18 @@ export const UsageDashboardProviderUsageCard = memo(
       providerSnapshot,
       refreshIntervalMs,
     })
+
+    const resolveHistoryWindowKind = (params: {
+      usageWindow: NonNullable<ProviderSnapshot['usage']>[number]
+    }): UsageWindowKindMapper | undefined => {
+      const { usageWindow } = params
+
+      if (isRemote) {
+        return undefined
+      }
+
+      return usageWindowKindService.resolveKind({ label: usageWindow.label })
+    }
 
     const resolveCardClassName = (): string => {
       const classNames = ['provider-card']
@@ -382,11 +398,15 @@ export const UsageDashboardProviderUsageCard = memo(
           {providerSnapshot.status === UsageActivityStatus.OK && primaryWindow !== undefined && (
             <div className="provider-card-body">
               <UsageDashboardUsageWindowBox
+                onOpenHistory={({ windowKind }) => {
+                  onOpenHistory({ trackerId: providerSnapshot.trackerId, windowKind })
+                }}
                 resetAt={primaryWindow.resetAt}
                 title={primaryWindow.label}
                 totalAmount={primaryWindow.totalAmount}
                 usedAmount={primaryWindow.usedAmount}
                 usedPercent={primaryWindow.usedPercent}
+                windowKind={resolveHistoryWindowKind({ usageWindow: primaryWindow })}
                 windowMs={primaryWindow.windowMs ?? usageResetUtil.fiveHourWindowMs}
               />
               <div className="provider-card-windows">
@@ -395,11 +415,15 @@ export const UsageDashboardProviderUsageCard = memo(
                     return (
                       <UsageDashboardUsageWindowBox
                         key={usageWindow.label}
+                        onOpenHistory={({ windowKind }) => {
+                          onOpenHistory({ trackerId: providerSnapshot.trackerId, windowKind })
+                        }}
                         resetAt={usageWindow.resetAt}
                         title={usageWindow.label}
                         totalAmount={usageWindow.totalAmount}
                         usedAmount={usageWindow.usedAmount}
                         usedPercent={usageWindow.usedPercent}
+                        windowKind={resolveHistoryWindowKind({ usageWindow })}
                         windowMs={usageWindow.windowMs}
                       />
                     )
@@ -409,7 +433,11 @@ export const UsageDashboardProviderUsageCard = memo(
                     <UsageDashboardUsageBar
                       key={usageWindow.label}
                       label={usageWindow.label}
+                      onOpenHistory={({ windowKind }) => {
+                        onOpenHistory({ trackerId: providerSnapshot.trackerId, windowKind })
+                      }}
                       percent={usageWindow.usedPercent}
+                      windowKind={resolveHistoryWindowKind({ usageWindow })}
                     />
                   )
                 })}
