@@ -42,6 +42,9 @@ const usageApi: UsageApiClient = {
   clearTriggerRunLogs: (params: { triggerId: string }): Promise<void> => {
     return ipcRenderer.invoke(IpcChannelMapper.TRIGGER_CLEAR_RUN_LOGS, params)
   },
+  clearUsageHistory: (): Promise<void> => {
+    return ipcRenderer.invoke(IpcChannelMapper.USAGE_CLEAR_HISTORY)
+  },
   downloadUpdate: (): Promise<UpdateDownloadResult> => {
     return ipcRenderer.invoke(IpcChannelMapper.UPDATE_DOWNLOAD)
   },

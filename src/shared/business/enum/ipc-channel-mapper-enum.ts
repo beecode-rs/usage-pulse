@@ -28,6 +28,7 @@ export enum IpcChannelMapper {
   UPDATE_OPEN_RELEASE = 'update:open-release',
   UPDATE_RESTART = 'update:restart',
   UPDATE_STATUS = 'update:status',
+  USAGE_CLEAR_HISTORY = 'usage:clear-history',
   USAGE_GET_HISTORY = 'usage:get-history',
   USAGE_GET_SNAPSHOT = 'usage:get-snapshot',
   USAGE_REFRESH = 'usage:refresh',

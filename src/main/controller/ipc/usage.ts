@@ -19,6 +19,10 @@ const usageGetHistoryParamsSchema = z.object({
 })
 
 export const ipcUsage = {
+  clearHistory: async (): Promise<void> => {
+    await usageDashboardService.clearHistory()
+  },
+
   getHistory: async (_event: IpcMainInvokeEvent, rawParams: unknown): Promise<UsageHistoryGroupDetailModel> => {
     const { groupIndex, trackerId, windowKind } = validationUtil.parse(rawParams, usageGetHistoryParamsSchema)
 

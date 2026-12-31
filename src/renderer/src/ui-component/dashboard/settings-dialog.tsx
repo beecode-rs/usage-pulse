@@ -9,7 +9,10 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
   const { onClose, onSaved } = props
   const [settings, setSettings] = useState<SettingsModel | undefined>(undefined)
   const [idleGroupAfterMs, setIdleGroupAfterMs] = useState<number>(constant.dashboardIdleGroup.defaultMs)
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false)
+  const [isHistoryCleared, setIsHistoryCleared] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isUsageHistoryEnabled, setIsUsageHistoryEnabled] = useState<boolean>(constant.usageHistory.defaultIsEnabled)
   const [errorMessage, setErrorMessage] = useState('')
 
   useEffect(() => {
@@ -18,6 +21,7 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
 
       setSettings(loadedSettings)
       setIdleGroupAfterMs(loadedSettings.dashboardIdleGroupAfterMs)
+      setIsUsageHistoryEnabled(loadedSettings.isUsageHistoryEnabled)
     }
 
     void loadSettings()
@@ -33,7 +37,9 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
 
     try {
       await usageClientService.saveSettings({
-        settings: new SettingsModel({ settings: { ...settings, dashboardIdleGroupAfterMs: idleGroupAfterMs } }),
+        settings: new SettingsModel({
+          settings: { ...settings, dashboardIdleGroupAfterMs: idleGroupAfterMs, isUsageHistoryEnabled },
+        }),
       })
     } catch (error) {
       setErrorMessage(errorUtil.resolveMessage(error))
@@ -45,6 +51,39 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
     setIsSaving(false)
     onSaved()
     onClose()
+  }
+
+  const handleClearHistory = async (): Promise<void> => {
+    if (!isConfirmingClear) {
+      setIsConfirmingClear(true)
+
+      return
+    }
+
+    setIsSaving(true)
+    setErrorMessage('')
+
+    try {
+      await usageClientService.clearUsageHistory()
+    } catch (error) {
+      setErrorMessage(errorUtil.resolveMessage(error))
+      setIsSaving(false)
+      setIsConfirmingClear(false)
+
+      return
+    }
+
+    setIsSaving(false)
+    setIsConfirmingClear(false)
+    setIsHistoryCleared(true)
+  }
+
+  const resolveClearButtonText = (): string => {
+    if (isConfirmingClear) {
+      return 'Confirm clear history'
+    }
+
+    return 'Clear usage history'
   }
 
   if (settings === undefined) {
@@ -107,6 +146,23 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
             {String(constant.dashboardIdleGroup.maxMs / 60_000)} minutes; 0 folds every idle session immediately.
           </span>
         </label>
+        <div className="settings-field">
+          <span className="settings-field-label">Usage history</span>
+          <label className="settings-access-token-source-option">
+            <input
+              checked={isUsageHistoryEnabled}
+              onChange={(event) => {
+                setIsUsageHistoryEnabled(event.target.checked)
+              }}
+              type="checkbox"
+            />
+            Keep a history of usage per tracker
+          </label>
+          <span className="settings-hint">
+            While unchecked, no new usage samples are recorded on this desktop. Samples already recorded stay until you
+            clear them below.
+          </span>
+        </div>
         {errorMessage !== '' && <p className="settings-error">{errorMessage}</p>}
         <button
           className="button button-primary"
@@ -118,6 +174,24 @@ export const DashboardSettingsDialog = (props: { onClose: () => void; onSaved: (
         >
           Save
         </button>
+        <div className="settings-danger-zone">
+          <button
+            className="button button-danger"
+            disabled={isSaving}
+            onClick={() => {
+              void handleClearHistory()
+            }}
+            type="button"
+          >
+            {resolveClearButtonText()}
+          </button>
+          {isConfirmingClear && (
+            <p className="settings-hint">
+              This removes every recorded usage sample on this desktop. The action cannot be undone.
+            </p>
+          )}
+          {isHistoryCleared && <p className="settings-hint">Usage history cleared.</p>}
+        </div>
       </section>
     </div>
   )

@@ -137,6 +137,36 @@ export const usageHistoryRepoContractHarness = {
       }
     })
   },
+  removeAllRemovesEverySample: async (): Promise<{
+    trackerAFrames: UsageHistoryGroupModel[]
+    trackerBFrames: UsageHistoryGroupModel[]
+  }> => {
+    return await runWithTempDatabase(async () => {
+      const repo = usageHistoryRepoSingleton()
+      const trackerAFiveHour: FrameQuery = {
+        trackerId: 'tracker-a',
+        windowKind: UsageWindowKindMapper.FIVE_HOUR_WINDOW,
+      }
+      const trackerBFiveHour: FrameQuery = {
+        trackerId: 'tracker-b',
+        windowKind: UsageWindowKindMapper.FIVE_HOUR_WINDOW,
+      }
+      const frame: FrameInput = {
+        samples: [{ fetchedAt: 1000, usedPercent: 10 }],
+        windowEndAt: 5000,
+        windowStartAt: 1000,
+      }
+
+      await storeFrames({ ...trackerAFiveHour, frames: [frame] })
+      await storeFrames({ ...trackerBFiveHour, frames: [frame] })
+      await repo.removeAll()
+
+      return {
+        trackerAFrames: await repo.findFrames(trackerAFiveHour),
+        trackerBFrames: await repo.findFrames(trackerBFiveHour),
+      }
+    })
+  },
   removeOlderThanRemovesOnlyOlder: async (): Promise<{
     frames: UsageHistoryGroupModel[]
     samples: UsageHistorySampleModel[]

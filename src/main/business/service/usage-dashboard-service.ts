@@ -12,6 +12,11 @@ import { type UsageSnapshot } from '#src/shared/business/model/usage-model'
 // directly for state, so remote trackers are never re-exported and remote reads cannot recurse; its
 // history route reads through here instead, which fetches remote history on demand and never re-exports it.
 export const usageDashboardService = {
+  // Remote history lives on its desktop, so clearing removes the local samples only.
+  clearHistory: async (): Promise<void> => {
+    await usageHistoryServiceSingleton().clearHistory()
+  },
+
   getHistoryGroup: async (params: {
     groupIndex: number
     trackerId: string

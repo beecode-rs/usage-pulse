@@ -2,14 +2,20 @@
 # The contractor resolves flat callable subjects, so the terms drive the
 # scenario functions in __tests__/_usage-contract-harness.ts.
 # The harness calls the handlers directly (they ignore the ipc event) and
-# spies getHistoryGroup on the usage dashboard service (recording its calls
-# and answering one history fixture), so no database or remote desktop is
-# needed. Each scenario answers a flat summary, because the contractor
-# compares top-level scalars and scalar arrays only.
+# spies getHistoryGroup and clearHistory on the usage dashboard service
+# (recording their calls and answering one history fixture), so no database or
+# remote desktop is needed. Each scenario answers a flat summary, because the
+# contractor compares top-level scalars and scalar arrays only.
 subject: usageContractHarness
 module: ./__tests__/_usage-contract-harness.js
 subjectType: function
 methods:
+  clearHistory:
+    terms:
+      # Clearing goes through the shared dashboard service once, with no params.
+      - params: []
+        result:
+          delegatedClearCount: 1
   getHistory:
     terms:
       # A local tracker's history is asked through the shared dashboard lookup
