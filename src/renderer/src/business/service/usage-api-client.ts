@@ -25,6 +25,7 @@ import type { SettingsUpdateListener, UsageSnapshot, UsageUpdateListener } from 
 export type UsageApiClient = {
   checkForUpdate: () => Promise<UpdateStatus>
   clearTriggerRunLogs: (params: { triggerId: string }) => Promise<void>
+  clearUsageHistory: () => Promise<void>
   downloadUpdate: () => Promise<UpdateDownloadResult>
   focusSession: (params: { cwd: string; hostId?: string; name?: string; pid?: number }) => Promise<void>
   getHistory: (params: {

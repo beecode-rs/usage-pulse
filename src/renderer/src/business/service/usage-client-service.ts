@@ -5,6 +5,9 @@ import type { UsageHistoryGroupDetailModel } from '#src/shared/business/model/us
 import type { SettingsUpdateListener, UsageSnapshot, UsageUpdateListener } from '#src/shared/business/model/usage-model'
 
 export const usageClientService = {
+  clearUsageHistory: (): Promise<void> => {
+    return window.usageApi.clearUsageHistory()
+  },
   getHistory: (params: {
     groupIndex: number
     trackerId: string

@@ -82,6 +82,14 @@ methods:
             windowEndAt: 5000
             windowKind: five_hour_window
             windowStartAt: 1000
+  removeAllRemovesEverySample:
+    terms:
+      # removeAll deletes every sample of every tracker and kind: two trackers
+      # with a stored frame each answer no frame afterwards.
+      - params: []
+        result:
+          trackerAFrames: []
+          trackerBFrames: []
   removeOlderThanRemovesOnlyOlder:
     terms:
       # removeOlderThan(1500) deletes the sample fetched at 1000 only: the frame

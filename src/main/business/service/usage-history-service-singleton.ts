@@ -1,5 +1,6 @@
 import { singletonPattern } from '@beecode/msh-util'
 
+import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
 import { usageHistoryRepoSingleton } from '#src/main/business/repo/usage-history-repo-singleton'
 import { constant } from '#src/main/util/constant'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
@@ -23,9 +24,20 @@ type RecordedSample = UsageHistorySampleModel & { trackerId: string }
 export class _UsageHistoryService {
   protected _isRetentionDone = false
   protected _lastRecordedFetchedAtByTrackerId: Record<string, number> = {}
+  protected readonly _settingsRepo = settingsRepoSingleton()
+
+  async clearHistory(): Promise<void> {
+    // the remembered fetch moments go too, so the next emitted snapshot is recorded at once
+    this._lastRecordedFetchedAtByTrackerId = {}
+    await usageHistoryRepoSingleton().removeAll()
+  }
 
   async recordFetchedSnapshot(params: RecordParams): Promise<void> {
     try {
+      if (!this._isRecordingEnabled()) {
+        return
+      }
+
       const { snapshot } = params
       const providers = snapshot.providers.filter((provider) => this._isRecordable(provider))
       const models = providers.flatMap((provider) => this._toSamples(provider))
@@ -76,6 +88,10 @@ export class _UsageHistoryService {
     }
 
     return this._lastRecordedFetchedAtByTrackerId[provider.trackerId] !== fetchedAt
+  }
+
+  protected _isRecordingEnabled(): boolean {
+    return this._settingsRepo.fetch().isUsageHistoryEnabled
   }
 
   protected _rememberFetchedAt(provider: RecordableProvider): void {

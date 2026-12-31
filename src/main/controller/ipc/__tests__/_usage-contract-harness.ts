@@ -2,10 +2,10 @@
 // The contractor resolves flat callable subjects, so the terms drive the
 // scenario functions in __tests__/_usage-contract-harness.ts.
 // The harness calls the handlers directly (they ignore the ipc event) and
-// spies getHistoryGroup on the usage dashboard service (recording its calls
-// and answering one history fixture), so no database or remote desktop is
-// needed. Each scenario answers a flat summary, because the contractor
-// compares top-level scalars and scalar arrays only.
+// spies getHistoryGroup and clearHistory on the usage dashboard service
+// (recording their calls and answering one history fixture), so no database or
+// remote desktop is needed. Each scenario answers a flat summary, because the
+// contractor compares top-level scalars and scalar arrays only.
 
 import { type IpcMainInvokeEvent } from 'electron'
 import { type MockInstance, vi } from 'vitest'
@@ -41,6 +41,25 @@ const historyFixture: UsageHistoryGroupDetailModel = {
 }
 
 export const usageContractHarness = {
+  async clearHistory(): Promise<{ delegatedClearCount: number }> {
+    let delegatedClearCount = 0
+    const clearHistorySpy: MockInstance<typeof usageDashboardService.clearHistory> = vi
+      .spyOn(usageDashboardService, 'clearHistory')
+      .mockImplementation(() => {
+        delegatedClearCount += 1
+
+        return Promise.resolve()
+      })
+
+    try {
+      await ipcUsage.clearHistory()
+
+      return { delegatedClearCount }
+    } finally {
+      clearHistorySpy.mockRestore()
+    }
+  },
+
   async getHistory(params: { groupIndex: number; trackerId: string; windowKind: string }): Promise<{
     delegatedGroupIndexes: number[]
     delegatedTrackerIds: string[]

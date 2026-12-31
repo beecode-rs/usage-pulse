@@ -4,6 +4,8 @@
 # new _UsageHistoryService() and tears the database and the folder down again.
 # Each function answers a flat summary of the history group (top-level scalars
 # and arrays of scalars), because the contractor compares top-level values only.
+# No scenario initializes settings: the record helper answers the usage history
+# switch through the settings repo singleton while a batch is recorded.
 subject: usageHistoryServiceContractHarness
 subjectType: function
 module: ./__tests__/_usage-history-service-contract-harness.js
@@ -112,3 +114,46 @@ methods:
           groupCount: 1
           usedPercents:
             - 10
+  recordsAgainAfterClearHistory:
+    terms:
+      # A snapshot is recorded, the history is cleared and the same snapshot
+      # comes again: the history holds exactly that one sample again, because
+      # clearing also forgets the remembered fetch moments (a stale memory would
+      # skip the snapshot and leave the history empty).
+      - params: []
+        result:
+          groupCount: 1
+          groupIndex: 0
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 1000
+          usedPercents:
+            - 10
+  recordsAgainAfterReEnabling:
+    terms:
+      # The switch is read on every snapshot: the fetch while history was
+      # disabled leaves nothing, and the next fetch after re-enabling is
+      # recorded, so only the later sample exists.
+      - params: []
+        result:
+          groupCount: 1
+          groupIndex: 0
+          groupWindowEndAt: 5000
+          groupWindowStartAt: 1000
+          sampleFetchedAts:
+            - 2000
+          usedPercents:
+            - 20
+  skipsRecordingWhileDisabled:
+    terms:
+      # With history disabled in the settings nothing is recorded: the tracker
+      # has no history and the empty shape comes back.
+      - params: []
+        result:
+          groupCount: 0
+          groupIndex: 0
+          groupWindowEndAt: !undefined
+          groupWindowStartAt: !undefined
+          sampleFetchedAts: []
+          usedPercents: []

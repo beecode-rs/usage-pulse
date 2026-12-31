@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { vi } from 'vitest'
 
+import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-singleton'
 import { usageHistoryRepoSingleton } from '#src/main/business/repo/usage-history-repo-singleton'
 import { _UsageHistoryService } from '#src/main/business/service/usage-history-service-singleton'
 import { entityList } from '#src/main/dal/typeorm/entity/entity-list'
@@ -10,6 +12,7 @@ import { constant } from '#src/main/util/constant'
 import { ProviderIdMapper } from '#src/shared/business/enum/provider-id-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
 import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
+import { SettingsModel } from '#src/shared/business/model/settings-model'
 import { type UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import { type ProviderSnapshot, type UsageSnapshot } from '#src/shared/business/model/usage-model'
 import { constant as sharedConstant } from '#src/shared/util/constant'
@@ -91,13 +94,25 @@ const runWithTempDatabase = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 }
 
-const record = async (params: { service: _UsageHistoryService; snapshots: UsageSnapshot[] }): Promise<void> => {
-  const { service, snapshots } = params
+// The service asks the settings repo on every snapshot whether history is enabled, and no scenario
+// initializes settings: the repo answers the given switch for as long as the batch is recorded.
+const record = async (params: {
+  isUsageHistoryEnabled?: boolean
+  service: _UsageHistoryService
+  snapshots: UsageSnapshot[]
+}): Promise<void> => {
+  const { isUsageHistoryEnabled = sharedConstant.usageHistory.defaultIsEnabled, service, snapshots } = params
+  const settings = new SettingsModel({ settings: { ...new SettingsModel(), isUsageHistoryEnabled } })
+  const fetchSpy = vi.spyOn(settingsRepoSingleton(), 'fetch').mockReturnValue(settings)
 
-  await snapshots.reduce(
-    (previous, snapshot) => previous.then(() => service.recordFetchedSnapshot({ snapshot })),
-    Promise.resolve(),
-  )
+  try {
+    await snapshots.reduce(
+      (previous, snapshot) => previous.then(() => service.recordFetchedSnapshot({ snapshot })),
+      Promise.resolve(),
+    )
+  } finally {
+    fetchSpy.mockRestore()
+  }
 }
 
 export const usageHistoryServiceContractHarness = {
@@ -117,6 +132,39 @@ export const usageHistoryServiceContractHarness = {
       })
 
       return await readHistory({ groupIndex: 10 })
+    })
+  },
+  recordsAgainAfterClearHistory: async (): Promise<HistorySummary> => {
+    return await runWithTempDatabase(async () => {
+      const service = new _UsageHistoryService()
+      const snapshot = toSnapshot({
+        fetchedAt: 1000,
+        usage: [framedWindow({ resetAt: 5000, usedPercent: 10, windowMs: 4000 })],
+      })
+
+      await record({ service, snapshots: [snapshot] })
+      await service.clearHistory()
+      await record({ service, snapshots: [snapshot] })
+
+      return await readHistory()
+    })
+  },
+  recordsAgainAfterReEnabling: async (): Promise<HistorySummary> => {
+    return await runWithTempDatabase(async () => {
+      const service = new _UsageHistoryService()
+      const window = { resetAt: 5000, windowMs: 4000 }
+
+      await record({
+        isUsageHistoryEnabled: false,
+        service,
+        snapshots: [toSnapshot({ fetchedAt: 1000, usage: [framedWindow({ ...window, usedPercent: 10 })] })],
+      })
+      await record({
+        service,
+        snapshots: [toSnapshot({ fetchedAt: 2000, usage: [framedWindow({ ...window, usedPercent: 20 })] })],
+      })
+
+      return await readHistory()
     })
   },
   recordsAnotherSampleForALaterFetch: async (): Promise<HistorySummary> => {
@@ -166,8 +214,9 @@ export const usageHistoryServiceContractHarness = {
           },
         ],
       })
-      await service.recordFetchedSnapshot({
-        snapshot: toSnapshot({ fetchedAt: now, usage: [framedWindow({ resetAt: now, usedPercent: 10, windowMs })] }),
+      await record({
+        service,
+        snapshots: [toSnapshot({ fetchedAt: now, usage: [framedWindow({ resetAt: now, usedPercent: 10, windowMs })] })],
       })
 
       const history = await readHistory()
@@ -224,6 +273,21 @@ export const usageHistoryServiceContractHarness = {
               framedWindow({ resetAt: 5000, usedPercent: 20, windowMs: 4000 }),
             ],
           }),
+        ],
+      })
+
+      return await readHistory()
+    })
+  },
+  skipsRecordingWhileDisabled: async (): Promise<HistorySummary> => {
+    return await runWithTempDatabase(async () => {
+      const service = new _UsageHistoryService()
+
+      await record({
+        isUsageHistoryEnabled: false,
+        service,
+        snapshots: [
+          toSnapshot({ fetchedAt: 1000, usage: [framedWindow({ resetAt: 5000, usedPercent: 10, windowMs: 4000 })] }),
         ],
       })
 

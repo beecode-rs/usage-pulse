@@ -55,6 +55,7 @@ export class SettingsModel {
   isMobileServerEnabled = constant.mobileServer.defaultIsEnabled
   isSchedulingEnabled = constant.scheduling.defaultIsEnabled
   isSessionsAutoRefreshPaused = constant.sessionsAutoRefresh.defaultIsPaused
+  isUsageHistoryEnabled = constant.usageHistory.defaultIsEnabled
   mobileServerPort = constant.mobileServer.defaultPort
   mobileServerToken = ''
   remoteServers: RemoteServerConfig[] = []

@@ -3,7 +3,8 @@
 # constant object, empty collections) and hydrates over those defaults with the
 # optional settings param, replacing whole fields. The idle group delay
 # (dashboardIdleGroupAfterMs) defaults to 10 minutes and a set value survives
-# the copy helpers. The with* edit helpers
+# the copy helpers. The usage history switch (isUsageHistoryEnabled) defaults
+# to enabled and an explicit false survives the hydration. The with* edit helpers
 # return a fresh model copy with exactly one part changed: the scheduling flag
 # on the whole object, the pause flag or enabled flag only on the id-matching
 # entry, leaving non-matching siblings untouched.
@@ -19,6 +20,7 @@ constructor:
         isMobileServerEnabled: false
         isSchedulingEnabled: false
         isSessionsAutoRefreshPaused: false
+        isUsageHistoryEnabled: true
         mobileServerPort: 8787
         mobileServerToken: ''
         remoteServers: []
@@ -36,6 +38,7 @@ constructor:
         - settings:
             isMobileServerEnabled: true
             isSchedulingEnabled: true
+            isUsageHistoryEnabled: false
             mobileServerPort: 9100
             mobileServerToken: 'pairing-token'
             remoteServers: []
@@ -56,6 +59,7 @@ constructor:
         isMobileServerEnabled: true
         isSchedulingEnabled: true
         isSessionsAutoRefreshPaused: false
+        isUsageHistoryEnabled: false
         mobileServerPort: 9100
         mobileServerToken: 'pairing-token'
         remoteServers: []
@@ -100,6 +104,7 @@ methods:
           isMobileServerEnabled: false
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
+          isUsageHistoryEnabled: true
           mobileServerPort: 8787
           mobileServerToken: ''
           remoteServers: []
@@ -123,6 +128,7 @@ methods:
           isMobileServerEnabled: false
           isSchedulingEnabled: true
           isSessionsAutoRefreshPaused: false
+          isUsageHistoryEnabled: true
           mobileServerPort: 8787
           mobileServerToken: ''
           remoteServers: []
@@ -177,6 +183,7 @@ methods:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
+          isUsageHistoryEnabled: true
           mobileServerPort: 8787
           mobileServerToken: ''
           remoteServers: []
@@ -238,6 +245,7 @@ methods:
           isMobileServerEnabled: false
           isSchedulingEnabled: false
           isSessionsAutoRefreshPaused: false
+          isUsageHistoryEnabled: true
           mobileServerPort: 8787
           mobileServerToken: ''
           remoteServers: []

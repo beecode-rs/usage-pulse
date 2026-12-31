@@ -320,6 +320,7 @@ export const appSettingsSchema: z.ZodType<SettingsData> = z.object({
   isMobileServerEnabled: z.boolean().catch(constant.mobileServer.defaultIsEnabled),
   isSchedulingEnabled: z.boolean().catch(constant.scheduling.defaultIsEnabled),
   isSessionsAutoRefreshPaused: z.boolean().catch(constant.sessionsAutoRefresh.defaultIsPaused),
+  isUsageHistoryEnabled: z.boolean().catch(constant.usageHistory.defaultIsEnabled),
   mobileServerPort: clampedNumberSchema({
     fallback: constant.mobileServer.defaultPort,
     max: constant.mobileServer.maxPort,
@@ -450,6 +451,7 @@ export const appSettingsStrictSchema = z.object({
   isMobileServerEnabled: z.boolean(),
   isSchedulingEnabled: z.boolean(),
   isSessionsAutoRefreshPaused: z.boolean(),
+  isUsageHistoryEnabled: z.boolean(),
   mobileServerPort: boundedIntSchema({
     max: constant.mobileServer.maxPort,
     min: constant.mobileServer.minPort,

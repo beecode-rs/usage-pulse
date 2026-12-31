@@ -22,6 +22,7 @@ export interface IUsageHistoryDal extends IBaseDal<UsageHistorySampleEntity> {
     windowKind: UsageWindowKindMapper
     windowStartAt: number
   }): Promise<UsageHistorySampleEntity[]>
+  removeAll(): Promise<void>
   removeOlderThan(params: { fetchedAt: number }): Promise<void>
   saveMany(params: { partials: Partial<UsageHistorySampleEntity>[] }): Promise<void>
 }
@@ -53,6 +54,10 @@ export class _UsageHistoryRepo extends BaseRepo<UsageHistorySampleEntity, UsageH
     const entities = await this._dal.findManyByFrame(params)
 
     return entities.map((entity) => this._toModel(entity))
+  }
+
+  async removeAll(): Promise<void> {
+    await this._dal.removeAll()
   }
 
   async removeOlderThan(params: { fetchedAt: number }): Promise<void> {

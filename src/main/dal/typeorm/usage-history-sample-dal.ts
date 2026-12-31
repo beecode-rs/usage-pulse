@@ -50,6 +50,10 @@ export class UsageHistorySampleDal extends BaseDal<UsageHistorySampleEntity> imp
     })
   }
 
+  async removeAll(): Promise<void> {
+    await this._repository.clear()
+  }
+
   async removeOlderThan(params: { fetchedAt: number }): Promise<void> {
     const { fetchedAt } = params
 
