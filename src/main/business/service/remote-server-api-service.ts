@@ -2,12 +2,15 @@ import { type z } from 'zod'
 
 import {
   remoteServerHealthResponseSchema,
+  remoteServerHistoryResponseSchema,
   remoteServerStateResponseSchema,
 } from '#src/main/business/schema/remote-server-api-schema'
 import { constant } from '#src/main/util/constant'
 import { httpUtil } from '#src/main/util/http-util'
 import { validationUtil } from '#src/main/util/validation-util'
+import { type UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type RemoteServerConfig } from '#src/shared/business/model/settings-model'
+import { type UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import { type ProviderSnapshot } from '#src/shared/business/model/usage-model'
 
 type RemoteServerEndpoint = Pick<RemoteServerConfig, 'host' | 'port' | 'token'>
@@ -80,6 +83,22 @@ export const remoteServerApiService = {
     } catch (error) {
       throw resolveRequestError(error)
     }
+  },
+
+  getHistory: async (params: {
+    endpoint: RemoteServerEndpoint
+    groupIndex: number
+    trackerId: string
+    windowKind: UsageWindowKindMapper
+  }): Promise<UsageHistoryGroupDetailModel> => {
+    const { endpoint, groupIndex, trackerId, windowKind } = params
+
+    return await postAction({
+      body: { groupIndex, trackerId, windowKind },
+      endpoint,
+      path: '/api/tracker/history',
+      schema: remoteServerHistoryResponseSchema,
+    })
   },
 
   refreshTracker: async (params: {

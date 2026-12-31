@@ -1,7 +1,6 @@
 import { type ReactElement, useEffect, useState } from 'react'
 
 import { usageClientService } from '#src/renderer/src/business/service/usage-client-service'
-import { usageHistoryChartService } from '#src/renderer/src/business/service/usage-history-chart-service'
 import { UsageDashboardHistoryChart } from '#src/renderer/src/ui-component/usage-dashboard/history-chart'
 import { dateUtil } from '#src/renderer/src/util/date-util'
 import type {
@@ -126,7 +125,6 @@ export const UsageDashboardHistoryDialog = (props: {
   const windowEndAt = detail.group?.windowEndAt ?? firstSample?.windowEndAt ?? 0
   const lastSample = detail.samples[detail.samples.length - 1]
   const latestPercent = lastSample === undefined ? 0 : lastSample.usedPercent
-  const peakPercent = usageHistoryChartService.resolvePeakUsedPercent({ samples: detail.samples })
   const sampleCountText = resolveSampleCountText({ samples: detail.samples })
 
   return (
@@ -151,10 +149,10 @@ export const UsageDashboardHistoryDialog = (props: {
         </div>
         <UsageDashboardHistoryChart samples={detail.samples} windowEndAt={windowEndAt} windowStartAt={windowStartAt} />
         <p className="usage-history-frame">
-          {dateUtil.formatDateTime(windowStartAt)} to {dateUtil.formatDateTime(windowEndAt)}
+          {dateUtil.formatDateRange({ endAt: windowEndAt, startAt: windowStartAt })}
         </p>
         <p className="usage-history-stats">
-          Peak {peakPercent}%. Latest {latestPercent}%. {sampleCountText}
+          Latest {latestPercent}%. {sampleCountText}
         </p>
       </section>
     </div>

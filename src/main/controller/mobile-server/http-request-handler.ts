@@ -6,9 +6,11 @@ import { settingsRepoSingleton } from '#src/main/business/repo/settings-repo-sin
 import { mobileStateService } from '#src/main/business/service/mobile-state-service'
 import { sessionsPollServiceSingleton } from '#src/main/business/service/sessions/poll-service-singleton'
 import { sessionsServiceSingleton } from '#src/main/business/service/sessions/service-singleton'
+import { usageDashboardService } from '#src/main/business/service/usage-dashboard-service'
 import { usagePollServiceSingleton } from '#src/main/business/service/usage-poll-service-singleton'
 import { constant as mainConstant } from '#src/main/util/constant'
 import { validationUtil } from '#src/main/util/validation-util'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { constant } from '#src/shared/util/constant'
 
 const sessionInterruptParamsSchema = z.object({
@@ -16,6 +18,11 @@ const sessionInterruptParamsSchema = z.object({
   sessionId: z.string().regex(mainConstant.sessions.opencodeQuery.sessionIdRegex, {
     message: mainConstant.sessions.opencodeQuery.invalidSessionIdMessage,
   }),
+})
+const trackerHistoryParamsSchema = z.object({
+  groupIndex: z.number().int().min(0),
+  trackerId: z.string().min(1),
+  windowKind: z.enum(UsageWindowKindMapper),
 })
 const trackerRefreshParamsSchema = z.object({ trackerId: z.string().min(1) })
 const trackerSetPausedParamsSchema = z.object({ isAutoRefreshPaused: z.boolean(), trackerId: z.string().min(1) })
@@ -93,6 +100,18 @@ export class HttpRequestHandler {
 
       return undefined
     }
+  }
+
+  protected async _handleTrackerHistory(params: { request: IncomingMessage; response: ServerResponse }): Promise<void> {
+    const { request, response } = params
+    const command = await this._parseBodyBySchema({ request, response, schema: trackerHistoryParamsSchema })
+
+    if (command === undefined) {
+      return
+    }
+
+    const history = await usageDashboardService.getHistoryGroup(command)
+    this._writeJson({ body: history, response, status: 200 })
   }
 
   protected async _handleTrackerRefresh(params: { request: IncomingMessage; response: ServerResponse }): Promise<void> {
@@ -178,6 +197,12 @@ export class HttpRequestHandler {
 
     if (request.method === 'GET' && url.pathname === '/api/state') {
       this._writeJson({ body: mobileStateService.getSnapshot(), response, status: 200 })
+
+      return
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/tracker/history') {
+      await this._handleTrackerHistory({ request, response })
 
       return
     }

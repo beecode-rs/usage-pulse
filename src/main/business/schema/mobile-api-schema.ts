@@ -5,7 +5,9 @@ import { SessionProviderMapper } from '#src/shared/business/enum/session-provide
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
 import { UsageWarningReasonMapper } from '#src/shared/business/enum/usage-warning-reason-mapper-enum'
+import { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type MobileWsMessage } from '#src/shared/business/model/mobile-api-model'
+import { type UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 
 const usageWindowSchema = z.object({
   label: z.string(),
@@ -33,6 +35,28 @@ export const providerSnapshotSchema = z.object({
 })
 const usageSnapshotSchema = z.object({
   providers: z.array(providerSnapshotSchema),
+})
+const usageHistoryGroupSchema = z.object({
+  windowEndAt: z.number(),
+  windowStartAt: z.number(),
+})
+const usageHistorySampleSchema = z.object({
+  fetchedAt: z.number(),
+  totalAmount: z.number().optional(),
+  usedAmount: z.number().optional(),
+  usedPercent: z.number(),
+  windowEndAt: z.number(),
+  windowKind: z.enum(UsageWindowKindMapper),
+  windowStartAt: z.number(),
+})
+
+// Plain mirror of UsageHistoryGroupDetailModel (no transforms): both the mobile history route
+// and the remote desktop client answer with it, so a remote answer that does not fit is rejected.
+export const usageHistoryGroupDetailSchema: z.ZodType<UsageHistoryGroupDetailModel> = z.object({
+  group: usageHistoryGroupSchema.optional(),
+  groupCount: z.number(),
+  groupIndex: z.number(),
+  samples: z.array(usageHistorySampleSchema),
 })
 const sessionTranscriptStatsSchema = z.object({
   aiTitle: z.string(),
