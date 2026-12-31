@@ -1,0 +1,69 @@
+# Contract for the remote server api service history request.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_remote-server-api-service-contract-harness.ts.
+# The harness spies postJson on the http util (the one seam the service sends
+# through): it records the request the service handed over and answers one
+# history fixture, an answer that does not fit, or the error the http util
+# attaches a status or a timeout flag to, so no remote desktop is needed.
+# Each scenario answers a flat summary, because the contractor compares
+# top-level scalars and scalar arrays only.
+subject: remoteServerApiServiceContractHarness
+module: ./__tests__/_remote-server-api-service-contract-harness.js
+subjectType: function
+methods:
+  getHistoryInvalidResponse:
+    terms:
+      # An answer that is not a history group (groupCount missing) is rejected by
+      # the history schema instead of being passed on as a half model.
+      - params:
+          - response:
+              groupIndex: 1
+              samples: []
+        result:
+          errorName: ZodError
+          rejected: true
+      # An error body a remote desktop might answer with is not a history group
+      # either, so it is rejected the same way.
+      - params:
+          - response:
+              error: server error
+        result:
+          errorName: ZodError
+          rejected: true
+  getHistoryRequest:
+    terms:
+      # The request is a POST to /api/tracker/history on the given server,
+      # authorized with its token, carrying the params as the body under the
+      # action timeout, and the answer is returned as the history model.
+      - params:
+          - groupIndex: 1
+            trackerId: tracker-main
+            windowKind: five_hour_window
+        result:
+          groupCount: 3
+          groupIndex: 1
+          requestAuthorization: Bearer token-b
+          requestBodyGroupIndex: 1
+          requestBodyTrackerId: tracker-main
+          requestBodyWindowKind: five_hour_window
+          requestTimeoutMs: 90000
+          requestUrl: http://192.0.2.11:8602/api/tracker/history
+          samplesCount: 2
+          usedPercents:
+            - 10
+            - 20
+  getHistoryRequestFailure:
+    terms:
+      # A remote desktop that rejects the access key surfaces as that message,
+      # so the desktop dialog and the HTTP 500 can say what went wrong.
+      - params:
+          - status: 401
+        result:
+          errorMessage: the remote desktop rejected the access key
+          rejected: true
+      # A remote desktop that does not answer in time surfaces as that message.
+      - params:
+          - isTimedOut: true
+        result:
+          errorMessage: the remote desktop did not answer in time
+          rejected: true

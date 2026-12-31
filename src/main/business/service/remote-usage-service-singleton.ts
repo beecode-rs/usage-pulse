@@ -7,7 +7,9 @@ import { remoteServerApiService } from '#src/main/business/service/remote-server
 import { RemoteServerWsClientService } from '#src/main/business/service/remote-server-ws-client-service'
 import { constant } from '#src/main/util/constant'
 import { RemoteServerConnectionStatus } from '#src/shared/business/enum/remote-server-connection-status-enum'
+import { type UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type RemoteServerConfig } from '#src/shared/business/model/settings-model'
+import { type UsageHistoryGroupDetailModel } from '#src/shared/business/model/usage-history-model'
 import {
   type ProviderSnapshot,
   type RemoteServerStatus,
@@ -65,6 +67,29 @@ export class _RemoteUsageService {
 
   getSnapshot(): UsageSnapshot {
     return { providers: this._buildProviderSnapshots(), remoteServers: this._buildServerStatuses() }
+  }
+
+  // Reads a history group straight from the remote desktop (the local repo never records remote
+  // trackers). A remote prefix without a configured server answers the empty group an unknown
+  // local tracker gets; a failing request rejects so the caller can surface it.
+  async getHistory(params: {
+    groupIndex: number
+    trackerId: string
+    windowKind: UsageWindowKindMapper
+  }): Promise<UsageHistoryGroupDetailModel> {
+    const { groupIndex, trackerId, windowKind } = params
+    const trackerRef = this._resolveTrackerRef({ trackerId })
+
+    if (trackerRef === undefined) {
+      return { groupCount: 0, groupIndex, samples: [] }
+    }
+
+    return await remoteServerApiService.getHistory({
+      endpoint: trackerRef.connection.config,
+      groupIndex,
+      trackerId: trackerRef.remoteTrackerId,
+      windowKind,
+    })
   }
 
   isRemoteTrackerId(params: { trackerId: string }): boolean {

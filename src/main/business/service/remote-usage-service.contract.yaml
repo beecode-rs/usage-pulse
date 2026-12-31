@@ -1,14 +1,63 @@
-# Contract for the remote usage service reconnect step.
+# Contract for the remote usage service reconnect step and history lookup.
 # The contractor resolves flat callable subjects, so the terms drive the
 # scenario functions in __tests__/_remote-usage-service-contract-harness.ts.
 # The harness mocks the remote server ws client module with a recording fake
 # (every constructed client counts its connect calls), spies the settings repo
 # fetch with two configured remote servers, and drives one service instance
-# through start() (which connects once per server at creation) and reconnect().
+# through start() (which connects once per server at creation). The history
+# scenarios additionally spy the remote server api service, so no remote
+# desktop is needed. Each scenario answers a flat summary, because the
+# contractor compares top-level scalars and scalar arrays only.
 subject: remoteUsageServiceContractHarness
 module: ./__tests__/_remote-usage-service-contract-harness.js
 subjectType: function
 methods:
+  getHistoryFailure:
+    terms:
+      # A remote desktop that fails rejects instead of being swallowed, so the IPC
+      # dialog and the HTTP 500 can surface it.
+      - params:
+          - groupIndex: 0
+            trackerId: 'remote:server-a:tracker-main'
+            windowKind: mcp_quota
+        result:
+          apiCallsCount: 1
+          errorMessage: the remote desktop did not answer in time
+          rejected: true
+  getHistoryResolvedTracker:
+    terms:
+      # A remote-prefixed trackerId resolves to its configured server: the api call
+      # targets that server's stored connection config with the prefix stripped, and
+      # the answer is passed through unchanged.
+      - params:
+          - groupIndex: 1
+            trackerId: 'remote:server-b:tracker-main'
+            windowKind: five_hour_window
+        result:
+          endpointHost: 192.0.2.11
+          endpointPort: 8602
+          endpointToken: token-b
+          groupCount: 3
+          groupIndex: 1
+          groupWindowEndAt: 1700000900000
+          groupWindowStartAt: 1700000000000
+          samplesCount: 2
+          trackerId: tracker-main
+          windowKind: five_hour_window
+  getHistoryUnresolvedTracker:
+    terms:
+      # A remote-prefixed trackerId whose server is not configured answers the same
+      # empty group an unknown local tracker gets, without calling any server.
+      - params:
+          - groupIndex: 2
+            trackerId: 'remote:server-zzz:tracker-main'
+            windowKind: weekly_limit
+        result:
+          apiCallsCount: 0
+          groupCount: 0
+          groupIndex: 2
+          hasGroup: false
+          samplesCount: 0
   reconnectConnectCallsPerServer:
     terms:
       # reconnect() after start() calls connect() exactly once per configured

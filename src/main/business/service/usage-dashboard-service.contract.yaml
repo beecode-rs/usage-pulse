@@ -1,0 +1,45 @@
+# Contract for the usage dashboard service history routing.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_usage-dashboard-service-contract-harness.ts.
+# The harness spies getHistoryGroup on the local history service and getHistory
+# on the remote usage service (each records its calls with the trackerId it was
+# asked for and answers one fixture), then calls the shared lookup with a local
+# and a remote-prefixed trackerId, so no database or remote desktop is needed.
+# Each scenario answers a flat summary, because the contractor compares
+# top-level scalars and scalar arrays only.
+subject: usageDashboardServiceContractHarness
+module: ./__tests__/_usage-dashboard-service-contract-harness.js
+subjectType: function
+methods:
+  getHistoryGroupRouting:
+    terms:
+      # A plain trackerId is a local tracker: only the local history service is
+      # asked, with the trackerId as given, and its answer is returned as is.
+      - params:
+          - groupIndex: 0
+            trackerId: tracker-main
+            windowKind: five_hour_window
+        result:
+          groupCount: 3
+          groupIndex: 1
+          groupWindowEndAt: 1700000900000
+          groupWindowStartAt: 1700000000000
+          localTrackerIds:
+            - tracker-main
+          remoteTrackerIds: []
+          samplesCount: 2
+      # A remote-prefixed trackerId skips the local history service: only the
+      # remote usage service is asked, with the full prefixed trackerId.
+      - params:
+          - groupIndex: 1
+            trackerId: 'remote:server-a:tracker-main'
+            windowKind: weekly_limit
+        result:
+          groupCount: 3
+          groupIndex: 1
+          groupWindowEndAt: 1700000900000
+          groupWindowStartAt: 1700000000000
+          localTrackerIds: []
+          remoteTrackerIds:
+            - 'remote:server-a:tracker-main'
+          samplesCount: 2

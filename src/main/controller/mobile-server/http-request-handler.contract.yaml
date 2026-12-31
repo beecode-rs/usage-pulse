@@ -1,0 +1,141 @@
+# Contract for the mobile server HTTP request handler.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_http-request-handler-contract-harness.ts.
+# The harness serves one HttpRequestHandler on a bare node:http server (port 0),
+# spies the settings repo fetch with the test token and getHistoryGroup on the
+# usage dashboard service (recording its calls and answering one history
+# fixture, or rejecting with the given message), so no database or remote
+# desktop is needed. Each scenario answers a flat summary of the response,
+# because the contractor compares top-level scalars and scalar arrays only.
+subject: httpRequestHandlerContractHarness
+module: ./__tests__/_http-request-handler-contract-harness.js
+subjectType: function
+methods:
+  trackerHistoryResponse:
+    terms:
+      # A valid history command with a bearer token reaches the shared lookup
+      # with the parsed body and is answered 200 with the history group itself
+      # (no wrapper), its samples in the order the lookup returned them.
+      - params:
+          - body:
+              groupIndex: 1
+              trackerId: tracker-main
+              windowKind: five_hour_window
+            tokenVia: bearer
+        result:
+          bodyGroupCount: 3
+          bodyGroupIndex: 1
+          bodySamplesCount: 2
+          bodyUsedPercents:
+            - 10
+            - 20
+          historyGroupIndexes:
+            - 1
+          historyTrackerIds:
+            - tracker-main
+          historyWindowKinds:
+            - five_hour_window
+          status: 200
+      # The token also travels as a query parameter, like on every other route,
+      # and a remote-prefixed trackerId is forwarded as given: stripping the
+      # prefix is the shared lookup's job, not the route's.
+      - params:
+          - body:
+              groupIndex: 0
+              trackerId: 'remote:server-a:tracker-main'
+              windowKind: weekly_limit
+            tokenVia: query
+        result:
+          bodyGroupCount: 3
+          bodyGroupIndex: 1
+          bodySamplesCount: 2
+          bodyUsedPercents:
+            - 10
+            - 20
+          historyGroupIndexes:
+            - 0
+          historyTrackerIds:
+            - 'remote:server-a:tracker-main'
+          historyWindowKinds:
+            - weekly_limit
+          status: 200
+      # A body the schema rejects (empty trackerId) is a 400 invalid body and
+      # the command never reaches the lookup.
+      - params:
+          - body:
+              groupIndex: 0
+              trackerId: ''
+              windowKind: five_hour_window
+            tokenVia: bearer
+        result:
+          bodyError: invalid body
+          historyGroupIndexes: []
+          historyTrackerIds: []
+          historyWindowKinds: []
+          status: 400
+      # A negative groupIndex is rejected the same way (groupIndex is an int of at least 0).
+      - params:
+          - body:
+              groupIndex: -1
+              trackerId: tracker-main
+              windowKind: five_hour_window
+            tokenVia: bearer
+        result:
+          bodyError: invalid body
+          historyGroupIndexes: []
+          historyTrackerIds: []
+          historyWindowKinds: []
+          status: 400
+      # A windowKind outside the three kinds is rejected the same way.
+      - params:
+          - body:
+              groupIndex: 0
+              trackerId: tracker-main
+              windowKind: daily
+            tokenVia: bearer
+        result:
+          bodyError: invalid body
+          historyGroupIndexes: []
+          historyTrackerIds: []
+          historyWindowKinds: []
+          status: 400
+      # A request without any body is a 400 invalid body, not a server error.
+      - params:
+          - tokenVia: bearer
+        result:
+          bodyError: invalid body
+          historyGroupIndexes: []
+          historyTrackerIds: []
+          historyWindowKinds: []
+          status: 400
+      # A request without a token is rejected before the body is read.
+      - params:
+          - body:
+              groupIndex: 0
+              trackerId: tracker-main
+              windowKind: five_hour_window
+            tokenVia: none
+        result:
+          bodyError: unauthorized
+          historyGroupIndexes: []
+          historyTrackerIds: []
+          historyWindowKinds: []
+          status: 401
+      # A failing lookup (for example a remote desktop that did not answer) is a
+      # 500 server error with a fixed message, so no internal detail leaks.
+      - params:
+          - body:
+              groupIndex: 1
+              trackerId: 'remote:server-a:tracker-main'
+              windowKind: five_hour_window
+            lookupErrorMessage: the remote desktop did not answer in time
+            tokenVia: bearer
+        result:
+          bodyError: server error
+          historyGroupIndexes:
+            - 1
+          historyTrackerIds:
+            - 'remote:server-a:tracker-main'
+          historyWindowKinds:
+            - five_hour_window
+          status: 500

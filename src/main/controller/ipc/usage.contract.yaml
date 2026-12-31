@@ -1,0 +1,47 @@
+# Contract for the usage IPC handlers.
+# The contractor resolves flat callable subjects, so the terms drive the
+# scenario functions in __tests__/_usage-contract-harness.ts.
+# The harness calls the handlers directly (they ignore the ipc event) and
+# spies getHistoryGroup on the usage dashboard service (recording its calls
+# and answering one history fixture), so no database or remote desktop is
+# needed. Each scenario answers a flat summary, because the contractor
+# compares top-level scalars and scalar arrays only.
+subject: usageContractHarness
+module: ./__tests__/_usage-contract-harness.js
+subjectType: function
+methods:
+  getHistory:
+    terms:
+      # A local tracker's history is asked through the shared dashboard lookup
+      # (not the history service directly), with the params as given.
+      - params:
+          - groupIndex: 0
+            trackerId: tracker-main
+            windowKind: five_hour_window
+        result:
+          delegatedGroupIndexes:
+            - 0
+          delegatedTrackerIds:
+            - tracker-main
+          delegatedWindowKinds:
+            - five_hour_window
+          groupCount: 3
+          groupIndex: 1
+          samplesCount: 2
+      # A remote-prefixed trackerId goes through the same lookup, so the desktop
+      # chart of a remote tracker is served although nothing is recorded for it
+      # locally.
+      - params:
+          - groupIndex: 2
+            trackerId: 'remote:server-a:tracker-main'
+            windowKind: weekly_limit
+        result:
+          delegatedGroupIndexes:
+            - 2
+          delegatedTrackerIds:
+            - 'remote:server-a:tracker-main'
+          delegatedWindowKinds:
+            - weekly_limit
+          groupCount: 3
+          groupIndex: 1
+          samplesCount: 2

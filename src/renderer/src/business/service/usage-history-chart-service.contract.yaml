@@ -1,17 +1,644 @@
-# Contract for usageHistoryChartService.
-# The service maps history samples to plot points of the SVG chart. x follows the
-# time frame from windowStartAt to windowEndAt across the padded width, y follows
-# usedPercent from the bottom edge (0) to the top edge (maxUsedPercent). Both axes
-# clamp to the padded box. Every size comes from constant.usageHistory.chart, so
-# with widthPx 360, heightPx 120, paddingPx 4 and maxUsedPercent 100 the box runs
-# from x 4 to 356 and from y 4 (top) to 116 (bottom).
-# All terms use a frame of 3600000 ms (windowStartAt 0, windowEndAt 3600000) unless
-# stated, so fetchedAt in ms reads as the share of the frame directly.
-subject: usageHistoryChartService
-module: ./usage-history-chart-service.js
+# Contract for the usage history chart service (_UsageHistoryChartService behind
+# usageHistoryChartServiceSingleton).
+# The service maps history samples to plot points of the SVG chart and owns the
+# rest of the chart geometry: the grid lines with their labels, the hover hit
+# tests, the pointer position in viewBox units, the popups (their position, their
+# width and the text of their time line), the presentation of a point and of a
+# time mark, the tone and the class of a line, and the time marks of the time
+# axis. Every size comes from constant.usageHistory.chart, so with widthPx 360,
+# heightPx 136, paddingPx 4, gridLabelGutterPx 34, timeMarkLengthPx 4,
+# timeMarkLabelHeightPx 12 and maxUsedPercent 100 the viewBox runs from 0 0 to
+# 360 136, the label gutter from x 0 to 34 and the plot box from x 38 to 356 and
+# from y 4 (top) to 116 (bottom); under the plot box sit the ticks of the time
+# axis (116 to 120), the band of their labels (120 to 132) and the padding. x
+# follows the time frame from windowStartAt to windowEndAt across the plot box,
+# y follows usedPercent from the bottom edge (0) to the top edge (maxUsedPercent).
+# Both axes clamp to the box.
+# resolvePlot builds the plot on those points. When no sample sits within
+# imaginaryPointMinGapPx (4) of the left edge, an imaginary point sits where a
+# sample fetched at the frame start would, at 0 percent (a window starts empty),
+# and an imaginary line runs from it onto the first sample; when no sample sits
+# within that gap of the right edge, an imaginary point sits where a sample
+# fetched at the frame end would, at maxUsedPercent (100 percent: the estimate
+# that the whole allowance is used up by the end of the window), and an
+# imaginary line runs from the last sample onto it. The lines of the plot follow
+# x in this order: the imaginary start line, the real line through the samples
+# (from two samples on), the imaginary end line. The imaginary points are listed
+# in the same order, the start point then the end point.
+# Every line carries a tone. The real line and the imaginary start line are
+# neutral; the tone of the imaginary end line follows the angle it rises at,
+# measured on the viewBox (the y axis grows downwards, a line that rises one px
+# per px runs at 45 degrees): up to lineToneMaxBadAngleDegrees (30) it is bad,
+# nearly flat, the allowance is used up long before the frame ends; up to
+# lineToneMaxNeutralAngleDegrees (60) neutral; above it good, nearly vertical,
+# most of the allowance is left for the rest of the frame.
+# resolveTimeMarks draws a short tick under the time axis (from the bottom
+# edge of the plot box timeMarkLengthPx 4 down) at the start of every unit of
+# the step strictly inside the frame: a frame of timeMarkHourStepMaxFrameMs
+# (two days) or less is split by hours (timeMarkHourStepMs), a longer one by
+# days (timeMarkDayStepMs). A unit start on an edge of the frame is not marked.
+# Every mark carries the number drawn under it in the band of the labels: the
+# hour of the day alone for an hour, the day of the month alone for a day. When
+# two marks stand closer together than timeMarkLabelMinSpacingPx (12) only every
+# n-th mark is labelled, n the smallest count that keeps two labels that far
+# apart. Every mark also carries the text of its popup, the full hour or date:
+# the 24-hour hour of an hour mark, with the date in front once the frame spans
+# more than one day (a frame that ends at midnight still lies on one day), and
+# the date alone of a day mark. Its popup box keeps offsetPx 6 from the tick,
+# one line high, and is as wide as its text plus the padding on both sides.
+# A pointer on the plot box hovers a sample; a pointer under it, in the band of
+# the time axis, hovers the mark within timeMarkHoverHitRadiusPx (14) of it.
+# All terms use a frame of 3600000 ms (windowStartAt 0, windowEndAt 3600000)
+# unless stated, so fetchedAt in ms reads as the share of the frame directly.
+#
+# The runner compares top-level scalars and scalar arrays only: the items of an
+# array of objects are skipped. resolvePlotPoints, resolveGridLines, the lines
+# and imaginary points of resolvePlot and resolveTimeMarks return such arrays,
+# so their terms drive
+# __tests__/_usage-history-chart-service-contract-harness.ts, which projects
+# every point into one "x,y" string, every grid line into one
+# "label labelX x1 x2 y" string, every line of the plot into one
+# "real|imaginary tone x,y x,y" string and every time mark into one
+# "label popupText x y1 y2" string ("-" for a mark without a label), and the
+# labels of the labelled marks into an array of their own. The scalar helpers
+# are re-exposed by the harness as typed arrows onto the service's own methods,
+# so their terms exercise the service itself without any wrapping of the
+# result.
+# The text and the width of the popups depend on the calendar day of the
+# samples and of the frame, and the time marks sit on the starts of the local
+# days and hours, so their terms drive the ...AtLocalTime helpers of the
+# harness, which build the samples and the frames of December 2026 from local
+# wall-clock parts.
+subject: usageHistoryChartServiceContractHarness
+module: ./__tests__/_usage-history-chart-service-contract-harness.js
 subjectType: function
 methods:
-  resolvePlotPoints:
+  resolveGridLineSummaries:
+    # Every entry reads "label labelX x1 x2 y". The lines span the plot box
+    # (x 38 to 356) at the top, the middle and the bottom of the scale, and
+    # each label is right-aligned one padding left of the plot box.
+    terms:
+      - params: []
+        result:
+          - 100% 30 38 356 4
+          - 50% 30 38 356 60
+          - 0% 30 38 356 116
+  resolveHoveredSampleIndex:
+    terms:
+      # The pointer within the hit radius of the first of two points.
+      - params:
+          - pointerX: 40
+            points:
+              - x: 38
+                y: 60
+              - x: 356
+                y: 60
+        result: 0
+      # The pointer within the hit radius of the last of two points.
+      - params:
+          - pointerX: 352
+            points:
+              - x: 38
+                y: 60
+              - x: 356
+                y: 60
+        result: 1
+      # Exactly the hit radius (7) away still hits.
+      - params:
+          - pointerX: 45
+            points:
+              - x: 38
+                y: 60
+              - x: 356
+                y: 60
+        result: 0
+      # Beyond the hit radius nothing is hovered, even though it is the nearest point.
+      - params:
+          - pointerX: 46
+            points:
+              - x: 38
+                y: 60
+              - x: 356
+                y: 60
+        result: !undefined
+      # The pointer in the middle of two far apart points hovers neither.
+      - params:
+          - pointerX: 197
+            points:
+              - x: 38
+                y: 60
+              - x: 356
+                y: 60
+        result: !undefined
+      # Of overlapping points a pixel apart the nearest one wins: 102 is 0.4 away, 101 is 0.6.
+      - params:
+          - pointerX: 101.6
+            points:
+              - x: 100
+                y: 60
+              - x: 101
+                y: 60
+              - x: 102
+                y: 60
+        result: 2
+      # The same to the other side.
+      - params:
+          - pointerX: 101.4
+            points:
+              - x: 100
+                y: 60
+              - x: 101
+                y: 60
+              - x: 102
+                y: 60
+        result: 1
+      # Exactly between two points the earlier one wins.
+      - params:
+          - pointerX: 101
+            points:
+              - x: 100
+                y: 60
+              - x: 102
+                y: 60
+        result: 0
+      # No point, no hover.
+      - params:
+          - pointerX: 100
+            points: []
+        result: !undefined
+  # The time mark a pointer on the band of the time axis hovers: the one
+  # within timeMarkHoverHitRadiusPx (14) of the pointer x, when the pointer y
+  # lies at or under the bottom edge of the plot box (116). A pointer on the
+  # plot box itself hovers no mark, whatever its x.
+  resolveHoveredTimeMarkIndex:
+    terms:
+      # Within the radius of the first of two marks, on the tick itself.
+      - params:
+          - pointerX: 140
+            pointerY: 118
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: 0
+      # Within the radius of the last of two marks, down on the label.
+      - params:
+          - pointerX: 256
+            pointerY: 130
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: 1
+      # On the bottom edge of the plot box the band begins: the mark is hovered.
+      - params:
+          - pointerX: 144
+            pointerY: 116
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: 0
+      # A hair above the band, right on the mark's x: the plot, so no mark.
+      - params:
+          - pointerX: 144
+            pointerY: 115.9
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: !undefined
+      # In the band, in the middle of two far apart marks: neither.
+      - params:
+          - pointerX: 197
+            pointerY: 118
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: !undefined
+      # In the band, beyond the radius of a mark.
+      - params:
+          - pointerX: 160
+            pointerY: 118
+            timeMarks:
+              - x: 144
+              - x: 250
+        result: !undefined
+      # No mark, no hover.
+      - params:
+          - pointerX: 144
+            pointerY: 118
+            timeMarks: []
+        result: !undefined
+  # The angle of the line from one point to another, in degrees, as it is
+  # drawn on the viewBox: the y axis grows downwards, so a rising line has a
+  # positive angle.
+  resolveLineAngleDegrees:
+    terms:
+      # A flat line.
+      - params:
+          - from: { x: 38, y: 116 }
+            to: { x: 166, y: 116 }
+        result: 0
+      # A line that rises one px per px.
+      - params:
+          - from: { x: 100, y: 100 }
+            to: { x: 150, y: 50 }
+        result: 45
+      # A line straight up.
+      - params:
+          - from: { x: 38, y: 116 }
+            to: { x: 38, y: 4 }
+        result: 90
+      # The end line of a last sample at half the frame and 50 percent (159 px across, 56 px up).
+      - params:
+          - from: { x: 197, y: 60 }
+            to: { x: 356, y: 4 }
+        result: 19.402327838218124
+      # A falling line has a negative angle.
+      - params:
+          - from: { x: 38, y: 4 }
+            to: { x: 356, y: 60 }
+        result: -9.987421575013546
+  # The class of a polyline: the base class, is-imaginary for an imaginary
+  # line, then is-bad or is-good for a line of that tone; a neutral line has no
+  # tone class and keeps the accent color.
+  resolveLineClassName:
+    terms:
+      - params:
+          - line: { isImaginary: false, points: [], tone: neutral }
+        result: usage-history-chart-line
+      - params:
+          - line: { isImaginary: true, points: [], tone: neutral }
+        result: usage-history-chart-line is-imaginary
+      - params:
+          - line: { isImaginary: true, points: [], tone: bad }
+        result: usage-history-chart-line is-imaginary is-bad
+      - params:
+          - line: { isImaginary: true, points: [], tone: good }
+        result: usage-history-chart-line is-imaginary is-good
+      - params:
+          - line: { isImaginary: false, points: [], tone: bad }
+        result: usage-history-chart-line is-bad
+  # The tone of a line by its angle in degrees: bad up to
+  # lineToneMaxBadAngleDegrees (30), neutral above that up to
+  # lineToneMaxNeutralAngleDegrees (60), good above that.
+  resolveLineTone:
+    terms:
+      # Flat.
+      - params:
+          - angleDegrees: 0
+        result: bad
+      # The upper edge of bad.
+      - params:
+          - angleDegrees: 30
+        result: bad
+      # Just above it.
+      - params:
+          - angleDegrees: 30.1
+        result: neutral
+      # Halfway.
+      - params:
+          - angleDegrees: 45
+        result: neutral
+      # The upper edge of neutral.
+      - params:
+          - angleDegrees: 60
+        result: neutral
+      # Just above it.
+      - params:
+          - angleDegrees: 60.1
+        result: good
+      # Straight up.
+      - params:
+          - angleDegrees: 90
+        result: good
+  # Every entry is one imaginary point as "x,y", the frame start point then the
+  # frame end point.
+  resolvePlotImaginaryPointSummaries:
+    terms:
+      # A sample at each frame edge: nothing is imagined.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result: []
+      # Samples inside the frame: the start point at 0 percent on the left edge, the end point at 100 percent
+      # on the right edge.
+      - params:
+          - samples:
+              - fetchedAt: 900000
+                usedPercent: 25
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - 38,116
+          - 356,4
+      # Only the frame end is missing: the end point alone.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - 356,4
+      # Only the frame start is missing: the start point alone.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - 38,116
+      # Samples within imaginaryPointMinGapPx (4) of an edge stand for that edge (1 percent of the frame is
+      # 3.18 px): nothing is imagined.
+      - params:
+          - samples:
+              - fetchedAt: 36000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3564000
+                usedPercent: 75
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result: []
+      # A frame of zero length maps every moment onto the left edge, where the samples already sit: nothing
+      # is imagined.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 900000
+                usedPercent: 100
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 0
+            windowStartAt: 0
+        result: []
+      # No sample, nothing to imagine.
+      - params:
+          - samples: []
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result: []
+  # Every entry is one line as "real|imaginary tone x,y x,y", in the order
+  # the chart draws them: the imaginary start line, the real line through the
+  # samples, the imaginary end line.
+  resolvePlotLineSummaries:
+    terms:
+      # A sample at each frame edge: the real line spans the plot box and nothing is imagined.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - real neutral 38,60 356,60
+      # Samples inside the frame: an imaginary line rises from 0 percent at the frame start onto the first
+      # sample, the real line joins the samples, and an imaginary line rises from the last sample to 100
+      # percent at the frame end.
+      - params:
+          - samples:
+              - fetchedAt: 900000
+                usedPercent: 25
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 117.5,88
+          - real neutral 117.5,88 197,60
+          - imaginary bad 197,60 356,4
+      # A sample at the frame start: no imaginary start line.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - real neutral 38,60 197,60
+          - imaginary bad 197,60 356,4
+      # A sample at the frame end: no imaginary end line.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,60
+          - real neutral 197,60 356,60
+      # One sample inside the frame: a line needs two samples, so only the two imaginary lines are drawn.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,60
+          - imaginary bad 197,60 356,4
+      # Samples within imaginaryPointMinGapPx (4) of an edge stand for that edge: the real line alone.
+      - params:
+          - samples:
+              - fetchedAt: 36000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3564000
+                usedPercent: 75
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - real neutral 41.18,60 352.82,32
+      # The imaginary end point sits at maxUsedPercent whatever the last sample: the imaginary line rises from
+      # 75 percent to the top edge.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 2700000
+                usedPercent: 75
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,60
+          - real neutral 197,60 276.5,32
+          - imaginary bad 276.5,32 356,4
+      # Samples outside the frame clamp to its edges: nothing is imagined.
+      - params:
+          - samples:
+              - fetchedAt: -3600000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 7200000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - real neutral 38,60 356,60
+      # A frame of zero length: the real line stacks the samples on the left edge, nothing is imagined.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 50
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 900000
+                usedPercent: 100
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 7200000
+                usedPercent: 0
+                windowEndAt: 0
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 0
+            windowStartAt: 0
+        result:
+          - real neutral 38,60 38,4 38,116
+      # The imaginary end line rises above lineToneMaxBadAngleDegrees (30) when the last sample sits low and late,
+      # here at 0 percent three quarters into the frame (79.5 px across, 112 px up): it is neutral.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 50
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 2700000
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,60
+          - real neutral 197,60 276.5,116
+          - imaginary neutral 276.5,116 356,4
+      # The imaginary end line rises above lineToneMaxNeutralAngleDegrees (60) when the last sample sits right
+      # before the frame end, here at 0 percent 10.6 px from the right edge: it is good, most of the allowance is
+      # left for the rest of the frame.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+              - fetchedAt: 3480000
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,116
+          - real neutral 197,116 345.4,116
+          - imaginary good 345.4,116 356,4
+      # No sample, no line.
+      - params:
+          - samples: []
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result: []
+  # Every entry is one point as "x,y".
+  resolvePlotPointSummaries:
     terms:
       # 0 percent sits on the bottom edge.
       - params:
@@ -24,8 +651,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 116
+          - 38,116
       # maxUsedPercent sits on the top edge.
       - params:
           - samples:
@@ -37,9 +663,8 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 4
-      # A sample at the frame start sits on the left edge.
+          - 38,4
+      # A sample at the frame start sits on the left edge of the plot box, after the label gutter.
       - params:
           - samples:
               - fetchedAt: 0
@@ -50,8 +675,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 60
+          - 38,60
       # A sample at the frame end sits on the right edge.
       - params:
           - samples:
@@ -63,9 +687,8 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 356
-            y: 60
-      # Half the frame in is half the inner width in (4 + 176).
+          - 356,60
+      # Half the frame in is half the plot width in (38 + 159).
       - params:
           - samples:
               - fetchedAt: 1800000
@@ -76,8 +699,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 180
-            y: 60
+          - 197,60
       # A sample fetched before the frame start clamps to the left edge.
       - params:
           - samples:
@@ -89,8 +711,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 60
+          - 38,60
       # A sample fetched after the frame end clamps to the right edge.
       - params:
           - samples:
@@ -102,8 +723,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 356
-            y: 60
+          - 356,60
       # A percent above maxUsedPercent clamps to the top edge.
       - params:
           - samples:
@@ -115,8 +735,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 4
+          - 38,4
       # A percent below 0 clamps to the bottom edge.
       - params:
           - samples:
@@ -128,8 +747,7 @@ methods:
             windowEndAt: 3600000
             windowStartAt: 0
         result:
-          - x: 4
-            y: 116
+          - 38,116
       # A frame of zero length puts every sample on the left edge.
       - params:
           - samples:
@@ -151,58 +769,706 @@ methods:
             windowEndAt: 0
             windowStartAt: 0
         result:
-          - x: 4
-            y: 60
-          - x: 4
-            y: 4
-          - x: 4
-            y: 116
+          - 38,60
+          - 38,4
+          - 38,116
       # No sample gives no point.
       - params:
           - samples: []
             windowEndAt: 3600000
             windowStartAt: 0
         result: []
+  resolvePointerViewBoxX:
+    # The rendered svg maps its bounding rect linearly onto the 360 wide viewBox.
+    terms:
+      # The left edge of the rect.
+      - params:
+          - clientX: 100
+            rectLeftPx: 100
+            rectWidthPx: 200
+        result: 0
+      # The right edge of the rect.
+      - params:
+          - clientX: 300
+            rectLeftPx: 100
+            rectWidthPx: 200
+        result: 360
+      # A quarter of the rect is a quarter of the viewBox.
+      - params:
+          - clientX: 150
+            rectLeftPx: 100
+            rectWidthPx: 200
+        result: 90
+      # A pointer left of the rect lands left of the viewBox, where no point sits.
+      - params:
+          - clientX: 50
+            rectLeftPx: 100
+            rectWidthPx: 200
+        result: -90
+      # A rect without width (a hidden chart) gives the left edge instead of NaN.
+      - params:
+          - clientX: 150
+            rectLeftPx: 100
+            rectWidthPx: 0
+        result: 0
+  # The same map top to bottom, onto the 136 high viewBox: it tells whether the
+  # pointer is on the plot box or under it, on the band of the time axis.
+  resolvePointerViewBoxY:
+    terms:
+      # The top edge of the rect.
+      - params:
+          - clientY: 100
+            rectHeightPx: 200
+            rectTopPx: 100
+        result: 0
+      # The bottom edge of the rect.
+      - params:
+          - clientY: 300
+            rectHeightPx: 200
+            rectTopPx: 100
+        result: 136
+      # A quarter of the rect is a quarter of the viewBox.
+      - params:
+          - clientY: 150
+            rectHeightPx: 200
+            rectTopPx: 100
+        result: 34
+      # A pointer above the rect lands above the viewBox.
+      - params:
+          - clientY: 50
+            rectHeightPx: 200
+            rectTopPx: 100
+        result: -34
+      # A rect without height gives the top edge instead of NaN.
+      - params:
+          - clientY: 150
+            rectHeightPx: 0
+            rectTopPx: 100
+        result: 0
+  resolvePointPresentation:
+    # The dot of the hovered sample carries is-hovered and is drawn with
+    # hoveredPointRadiusPx 3; every other dot keeps pointRadiusPx 2.
+    terms:
+      # The hovered sample's own dot.
+      - params:
+          - hoveredSampleIndex: 1
+            index: 1
+        result:
+          className: usage-history-chart-point is-hovered
+          radiusPx: 3
+      # Another sample's dot while a sample is hovered.
+      - params:
+          - hoveredSampleIndex: 1
+            index: 0
+        result:
+          className: usage-history-chart-point
+          radiusPx: 2
+      # Nothing hovered: every dot is a normal dot.
+      - params:
+          - hoveredSampleIndex: !undefined
+            index: 0
+        result:
+          className: usage-history-chart-point
+          radiusPx: 2
   resolvePointsAttribute:
     terms:
       # Two points, bottom-left then top-right.
       - params:
           - points:
-              - x: 4
+              - x: 38
                 y: 116
               - x: 356
                 y: 4
-        result: 4,116 356,4
+        result: 38,116 356,4
       # No point is the empty string.
       - params:
           - points: []
         result: ''
-  resolvePeakUsedPercent:
+  resolvePopupPosition:
+    # The popup is popupWidthPx wide (as resolvePopupWidthPx gives it), 30
+    # high and keeps offsetPx 6 from the hovered point. It is centered above the
+    # point while that fits, else sits below it, and both axes stay inside the
+    # 360 by 136 viewBox. The point is the one at hoveredSampleIndex; without
+    # such a point there is no popup position.
     terms:
-      # The peak of no sample is 0.
+      # A point in the middle: centered above it.
       - params:
-          - samples: []
-        result: 0
-      # The peak of 10 and 55 is 55.
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 60
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 24
+      # A point on the left edge: the box stops at the viewBox edge instead of centering.
       - params:
-          - samples:
-              - fetchedAt: 0
-                usedPercent: 10
-                windowEndAt: 3600000
-                windowKind: MCP_QUOTA
-                windowStartAt: 0
-              - fetchedAt: 1800000
-                usedPercent: 55
-                windowEndAt: 3600000
-                windowKind: MCP_QUOTA
-                windowStartAt: 0
-        result: 55
-      # The peak of a single sample is its own percent.
+          - hoveredSampleIndex: 0
+            points:
+              - x: 38
+                y: 60
+            popupWidthPx: 48
+        result:
+          x: 14
+          y: 24
+      # A point on the right edge.
       - params:
-          - samples:
-              - fetchedAt: 0
-                usedPercent: 37
-                windowEndAt: 3600000
-                windowKind: MCP_QUOTA
-                windowStartAt: 0
-        result: 37
+          - hoveredSampleIndex: 0
+            points:
+              - x: 356
+                y: 60
+            popupWidthPx: 48
+        result:
+          x: 312
+          y: 24
+      # A point on the top edge: no room above, so the box sits below it.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 4
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 10
+      # The lowest point that still has room above (36 above the bottom edge region).
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 36
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 0
+      # One higher than that flips below the point.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 35
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 41
+      # A point on the bottom edge: the box ends 6 above it.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 116
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 80
+      # The position is read off the hovered point, not the first one.
+      - params:
+          - hoveredSampleIndex: 1
+            points:
+              - x: 38
+                y: 116
+              - x: 197
+                y: 60
+            popupWidthPx: 48
+        result:
+          x: 173
+          y: 24
+      # A 100 wide box, centered above a point in the middle.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 197
+                y: 60
+            popupWidthPx: 100
+        result:
+          x: 147
+          y: 24
+      # The wide box on the right edge stops 100 short of the viewBox edge.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 356
+                y: 60
+            popupWidthPx: 100
+        result:
+          x: 260
+          y: 24
+      # The wide box on the left edge starts at the viewBox edge.
+      - params:
+          - hoveredSampleIndex: 0
+            points:
+              - x: 38
+                y: 60
+            popupWidthPx: 100
+        result:
+          x: 0
+          y: 24
+      # No hovered sample: no popup position.
+      - params:
+          - hoveredSampleIndex: !undefined
+            points:
+              - x: 197
+                y: 60
+            popupWidthPx: 48
+        result: !undefined
+      # A hovered index the points do not hold: no popup position.
+      - params:
+          - hoveredSampleIndex: 3
+            points:
+              - x: 197
+                y: 60
+            popupWidthPx: 48
+        result: !undefined
+      # No point, no popup position.
+      - params:
+          - hoveredSampleIndex: 0
+            points: []
+            popupWidthPx: 48
+        result: !undefined
+  resolvePopupTimeTextAtLocalTime:
+    # The time line of the popup. When every sample was fetched on one day the
+    # line is the 24-hour time alone; when the samples span two days it is the
+    # date and the time, because the time alone would not say which day.
+    terms:
+      # One day: the time alone.
+      - params:
+          - day: 15
+            hour: 9
+            minute: 30
+            sampleDays: [15, 15]
+        result: '09:30'
+      # One sample, at midnight.
+      - params:
+          - day: 15
+            hour: 0
+            minute: 5
+            sampleDays: [15]
+        result: '00:05'
+      # Two days: the date and the time on the first day.
+      - params:
+          - day: 30
+            hour: 22
+            minute: 0
+            sampleDays: [30, 31]
+        result: '2026-12-30 22:00'
+      # Two days: the date and the time on the second day.
+      - params:
+          - day: 31
+            hour: 3
+            minute: 0
+            sampleDays: [30, 31]
+        result: '2026-12-31 03:00'
+  # The width of the popup box, from the widths of the lines of its text: the
+  # padding on both sides (paddingPx 6) of its widest line, so the text keeps
+  # the same distance from every edge. A line that is not on screen yet has no
+  # width (undefined) and does not count; before any line is measured the box
+  # takes fallbackWidthPx 48.
+  resolvePopupWidthPx:
+    terms:
+      # One line, as in the popup of a time mark: the padding on both sides of it.
+      - params:
+          - textWidthsPx: [28]
+        result: 40
+      # Two lines, as in the popup of a sample: the wider one sets the width.
+      - params:
+          - textWidthsPx: [18, 33]
+        result: 45
+      # A line not measured yet does not count.
+      - params:
+          - textWidthsPx:
+              - !undefined
+              - 33
+        result: 45
+      # No line at all: the fallback width.
+      - params:
+          - textWidthsPx: []
+        result: 48
+      # Two lines, none measured: the fallback width.
+      - params:
+          - textWidthsPx:
+              - !undefined
+              - !undefined
+        result: 48
+  # The labels drawn under the time axis, one per labelled mark, in order: the
+  # day of the month alone for a mark on a day, the hour of the day alone for a
+  # mark on an hour, so the numbers repeat from one day to the next. The marks
+  # sit on the starts of the local hours and days, so the frames are built from
+  # local wall-clock parts of December 2026: start and end as { day, hour,
+  # minute }.
+  resolveTimeMarkLabelsAtLocalTime:
+    terms:
+      # A week split by days: every day start is labelled, by its day of the month.
+      - params:
+          - end: { day: 17, hour: 20, minute: 0 }
+            start: { day: 10, hour: 20, minute: 0 }
+        result: ['11', '12', '13', '14', '15', '16', '17']
+      # A frame of twenty-eight hours split by hours: its marks stand 11.36
+      # apart, under the timeMarkLabelMinSpacingPx (12), so only every second
+      # mark is labelled, and the hours repeat on the second day.
+      - params:
+          - end: { day: 30, hour: 4, minute: 0 }
+            start: { day: 29, hour: 0, minute: 0 }
+        result: ['1', '3', '5', '7', '9', '11', '13', '15', '17', '19', '21', '23', '1', '3']
+      # A month split by days: its day starts stand 10.6 apart, so only every second day is labelled.
+      - params:
+          - end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 1, hour: 0, minute: 0 }
+        result: ['2', '4', '6', '8', '10', '12', '14', '16', '18', '20', '22', '24', '26', '28', '30']
+      # A frame without a mark has no label.
+      - params:
+          - end: { day: 30, hour: 20, minute: 50 }
+            start: { day: 30, hour: 20, minute: 10 }
+        result: []
+  # How many marks apart two labels stand: every n-th mark is labelled, n the
+  # smallest count that keeps two labels at least timeMarkLabelMinSpacingPx
+  # (12) apart, two neighboring marks standing (step / frame) * 318 apart. The
+  # count depends on the length of the frame alone, not on where it starts, so
+  # the terms take plain timestamps from 0: 3600000 ms is an hour, 86400000 ms
+  # a day.
+  resolveTimeMarkLabelStride:
+    terms:
+      # An hour: room for every label.
+      - params:
+          - windowEndAt: 3600000
+            windowStartAt: 0
+        result: 1
+      # A day, 23 hour marks 13.25 apart: still room for every label.
+      - params:
+          - windowEndAt: 86400000
+            windowStartAt: 0
+        result: 1
+      # Twenty-six hours, 12.23 apart: the longest frame with room for every label.
+      - params:
+          - windowEndAt: 93600000
+            windowStartAt: 0
+        result: 1
+      # Twenty-seven hours, 11.78 apart: every second mark.
+      - params:
+          - windowEndAt: 97200000
+            windowStartAt: 0
+        result: 2
+      # Two days, 6.63 apart: still every second mark.
+      - params:
+          - windowEndAt: 172800000
+            windowStartAt: 0
+        result: 2
+      # A week split by days, 45.43 apart: every day.
+      - params:
+          - windowEndAt: 604800000
+            windowStartAt: 0
+        result: 1
+      # A month, 10.6 apart: every second day.
+      - params:
+          - windowEndAt: 2592000000
+            windowStartAt: 0
+        result: 2
+      # Ninety days, 3.53 apart: every fourth day.
+      - params:
+          - windowEndAt: 7776000000
+            windowStartAt: 0
+        result: 4
+      # A frame without length has no marks to space.
+      - params:
+          - windowEndAt: 0
+            windowStartAt: 0
+        result: 1
+  # The label of one mark, a bare number without a leading zero: the day of the
+  # month for a mark on a day, the hour of the day for a mark on an hour. The
+  # mark is at, inside the frame from start to end, all three as
+  # { day, hour, minute } of December 2026.
+  resolveTimeMarkLabelTextAtLocalTime:
+    terms:
+      # A day mark: the day of the month.
+      - params:
+          - at: { day: 29, hour: 0, minute: 0 }
+            end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 28, hour: 0, minute: 0 }
+        result: '29'
+      # The fifth of the month reads 5, not 05.
+      - params:
+          - at: { day: 5, hour: 0, minute: 0 }
+            end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 1, hour: 0, minute: 0 }
+        result: '5'
+      # An hour mark: the hour of the day.
+      - params:
+          - at: { day: 30, hour: 21, minute: 0 }
+            end: { day: 30, hour: 23, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result: '21'
+      # One in the morning reads 1: not 01, and not 1:00.
+      - params:
+          - at: { day: 31, hour: 1, minute: 0 }
+            end: { day: 31, hour: 3, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result: '1'
+      # Midnight reads 0.
+      - params:
+          - at: { day: 31, hour: 0, minute: 0 }
+            end: { day: 31, hour: 3, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result: '0'
+  # The popup of a hovered time mark is popupWidthPx wide (as resolvePopupWidthPx
+  # gives it) and timeMarkHeightPx 20 high. Like the popup of a sample it keeps
+  # offsetPx 6 from the tick (from its y1), centered on it while that fits, and
+  # stays inside the 360 by 136 viewBox. The mark is the one at
+  # hoveredTimeMarkIndex; without such a mark there is no popup position.
+  resolveTimeMarkPopupPosition:
+    terms:
+      # A mark in the middle: centered above its tick.
+      - params:
+          - hoveredTimeMarkIndex: 0
+            popupWidthPx: 48
+            timeMarks:
+              - x: 197
+                y1: 116
+        result:
+          x: 173
+          y: 90
+      # A 100 wide box, centered above a mark in the middle.
+      - params:
+          - hoveredTimeMarkIndex: 0
+            popupWidthPx: 100
+            timeMarks:
+              - x: 197
+                y1: 116
+        result:
+          x: 147
+          y: 90
+      # The wide box on the left edge starts at the viewBox edge.
+      - params:
+          - hoveredTimeMarkIndex: 0
+            popupWidthPx: 100
+            timeMarks:
+              - x: 38
+                y1: 116
+        result:
+          x: 0
+          y: 90
+      # The wide box on the right edge stops 100 short of the viewBox edge.
+      - params:
+          - hoveredTimeMarkIndex: 1
+            popupWidthPx: 100
+            timeMarks:
+              - x: 38
+                y1: 116
+              - x: 356
+                y1: 116
+        result:
+          x: 260
+          y: 90
+      # The position is read off the hovered mark, not the first one.
+      - params:
+          - hoveredTimeMarkIndex: 1
+            popupWidthPx: 48
+            timeMarks:
+              - x: 38
+                y1: 116
+              - x: 250
+                y1: 116
+        result:
+          x: 226
+          y: 90
+      # No hovered mark: no popup position.
+      - params:
+          - hoveredTimeMarkIndex: !undefined
+            popupWidthPx: 48
+            timeMarks:
+              - x: 197
+                y1: 116
+        result: !undefined
+      # A hovered index the marks do not hold: no popup position.
+      - params:
+          - hoveredTimeMarkIndex: 3
+            popupWidthPx: 48
+            timeMarks:
+              - x: 197
+                y1: 116
+        result: !undefined
+      # No mark, no popup position.
+      - params:
+          - hoveredTimeMarkIndex: 0
+            popupWidthPx: 48
+            timeMarks: []
+        result: !undefined
+  # The text of the popup of one mark: the hour or the date it stands for, in
+  # full. A day mark shows its date. An hour mark shows its 24-hour hour, with
+  # the date in front once the frame spans more than one day: a frame that
+  # ends at midnight still lies on one day, since it does not include its end.
+  # The mark is at, inside the frame from start to end, all three as
+  # { day, hour, minute } of December 2026.
+  resolveTimeMarkPopupTextAtLocalTime:
+    terms:
+      # A day mark: the date.
+      - params:
+          - at: { day: 29, hour: 0, minute: 0 }
+            end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 28, hour: 0, minute: 0 }
+        result: '2026-12-29'
+      # An hour mark on a frame of one day: the hour alone.
+      - params:
+          - at: { day: 30, hour: 21, minute: 0 }
+            end: { day: 30, hour: 23, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result: '21:00'
+      # A midnight inside a frame belongs to the day it opens, so it carries that date; its hour reads 00.
+      - params:
+          - at: { day: 30, hour: 0, minute: 0 }
+            end: { day: 30, hour: 23, minute: 0 }
+            start: { day: 29, hour: 23, minute: 30 }
+        result: '2026-12-30 00:00'
+      # An hour mark on a frame across midnight: the date and the hour.
+      - params:
+          - at: { day: 30, hour: 21, minute: 0 }
+            end: { day: 31, hour: 0, minute: 30 }
+            start: { day: 30, hour: 20, minute: 30 }
+        result: '2026-12-30 21:00'
+      # The midnight inside such a frame belongs to the second day.
+      - params:
+          - at: { day: 31, hour: 0, minute: 0 }
+            end: { day: 31, hour: 0, minute: 30 }
+            start: { day: 30, hour: 20, minute: 30 }
+        result: '2026-12-31 00:00'
+      # A frame that ends at midnight lies on one day: the hour alone.
+      - params:
+          - at: { day: 30, hour: 21, minute: 0 }
+            end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 30, hour: 0, minute: 0 }
+        result: '21:00'
+  # The class names of a mark and of its label: both carry is-hovered while
+  # the mark at index is the hovered one, so the tick and its number stand out.
+  resolveTimeMarkPresentation:
+    terms:
+      # The hovered mark.
+      - params:
+          - hoveredTimeMarkIndex: 1
+            index: 1
+        result:
+          className: usage-history-chart-time-mark is-hovered
+          labelClassName: usage-history-chart-time-mark-label is-hovered
+      # Another mark.
+      - params:
+          - hoveredTimeMarkIndex: 1
+            index: 0
+        result:
+          className: usage-history-chart-time-mark
+          labelClassName: usage-history-chart-time-mark-label
+      # Nothing hovered.
+      - params:
+          - hoveredTimeMarkIndex: !undefined
+            index: 0
+        result:
+          className: usage-history-chart-time-mark
+          labelClassName: usage-history-chart-time-mark-label
+  # Every entry is one time mark as "label popupText x y1 y2": a tick under the
+  # time axis at the start of a unit strictly inside the frame, from the bottom
+  # edge of the plot box (116) down timeMarkLengthPx (4), with the number of
+  # its label ("-" for a mark that is not labelled) and the text of its popup.
+  # The marks sit on the starts of the local hours and days, so the frames are
+  # built from local wall-clock parts of December 2026: start and end as
+  # { day, hour, minute }.
+  resolveTimeMarksAtLocalTime:
+    terms:
+      # A three hour frame on the hours, split by hours: the two hour starts inside, on one day.
+      - params:
+          - end: { day: 30, hour: 23, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result:
+          - '21 21:00 144 116 120'
+          - '22 22:00 250 116 120'
+      # A four hour frame from half past the hour to half past the hour, across midnight: the four hour
+      # starts inside, with their date.
+      - params:
+          - end: { day: 31, hour: 0, minute: 30 }
+            start: { day: 30, hour: 20, minute: 30 }
+        result:
+          - '21 2026-12-30 21:00 77.75 116 120'
+          - '22 2026-12-30 22:00 157.25 116 120'
+          - '23 2026-12-30 23:00 236.75 116 120'
+          - '0 2026-12-31 00:00 316.25 116 120'
+      # A three day frame from midnight to midnight, split by days: the two midnights inside, with their
+      # date.
+      - params:
+          - end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 28, hour: 0, minute: 0 }
+        result:
+          - '29 2026-12-29 144 116 120'
+          - '30 2026-12-30 250 116 120'
+      # A three day frame that starts and ends at ten: the three midnights inside.
+      - params:
+          - end: { day: 31, hour: 10, minute: 0 }
+            start: { day: 28, hour: 10, minute: 0 }
+        result:
+          - '29 2026-12-29 99.83333333333334 116 120'
+          - '30 2026-12-30 205.83333333333334 116 120'
+          - '31 2026-12-31 311.83333333333337 116 120'
+      # A month from midnight to midnight: 29 day marks 10.6 apart, so only every second one is labelled;
+      # every mark keeps its tick and the text of its popup.
+      - params:
+          - end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 1, hour: 0, minute: 0 }
+        result:
+          - '2 2026-12-02 48.6 116 120'
+          - '- 2026-12-03 59.2 116 120'
+          - '4 2026-12-04 69.8 116 120'
+          - '- 2026-12-05 80.4 116 120'
+          - '6 2026-12-06 91 116 120'
+          - '- 2026-12-07 101.6 116 120'
+          - '8 2026-12-08 112.2 116 120'
+          - '- 2026-12-09 122.8 116 120'
+          - '10 2026-12-10 133.39999999999998 116 120'
+          - '- 2026-12-11 144 116 120'
+          - '12 2026-12-12 154.6 116 120'
+          - '- 2026-12-13 165.2 116 120'
+          - '14 2026-12-14 175.8 116 120'
+          - '- 2026-12-15 186.4 116 120'
+          - '16 2026-12-16 197 116 120'
+          - '- 2026-12-17 207.6 116 120'
+          - '18 2026-12-18 218.2 116 120'
+          - '- 2026-12-19 228.79999999999998 116 120'
+          - '20 2026-12-20 239.39999999999998 116 120'
+          - '- 2026-12-21 250 116 120'
+          - '22 2026-12-22 260.6 116 120'
+          - '- 2026-12-23 271.2 116 120'
+          - '24 2026-12-24 281.8 116 120'
+          - '- 2026-12-25 292.4 116 120'
+          - '26 2026-12-26 303 116 120'
+          - '- 2026-12-27 313.6 116 120'
+          - '28 2026-12-28 324.2 116 120'
+          - '- 2026-12-29 334.8 116 120'
+          - '30 2026-12-30 345.4 116 120'
+      # Under an hour without an hour start: no mark.
+      - params:
+          - end: { day: 30, hour: 20, minute: 50 }
+            start: { day: 30, hour: 20, minute: 10 }
+        result: []
+  # The step of the time marks in ms: timeMarkHourStepMs (3600000) for a frame
+  # of timeMarkHourStepMaxFrameMs (172800000, two days) or less,
+  # timeMarkDayStepMs (86400000) above it.
+  resolveTimeMarkStepMs:
+    terms:
+      # An hour: by hours.
+      - params:
+          - windowEndAt: 3600000
+            windowStartAt: 0
+        result: 3600000
+      # Exactly two days: still by hours.
+      - params:
+          - windowEndAt: 172800000
+            windowStartAt: 0
+        result: 3600000
+      # A millisecond above two days: by days.
+      - params:
+          - windowEndAt: 172800001
+            windowStartAt: 0
+        result: 86400000
+      # A week: by days.
+      - params:
+          - windowEndAt: 604800000
+            windowStartAt: 0
+        result: 86400000
+      # A frame of zero length: by hours.
+      - params:
+          - windowEndAt: 0
+            windowStartAt: 0
+        result: 3600000

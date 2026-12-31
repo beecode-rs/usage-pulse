@@ -882,6 +882,10 @@ body {
   margin: 0;
 }
 
+.usage-history-frame {
+  white-space: pre-line;
+}
+
 .usage-history-chart {
   width: 100%;
 }
@@ -891,12 +895,78 @@ body {
   stroke-width: 1;
 }
 
+.usage-history-chart-grid-label {
+  fill: var(--ink-muted);
+  font-size: 9px;
+}
+
 .usage-history-chart-line {
   fill: none;
   stroke: var(--meter-accent);
   stroke-width: 2;
 }
 
+.usage-history-chart-line.is-bad {
+  stroke: var(--meter-critical);
+}
+
+.usage-history-chart-line.is-good {
+  stroke: var(--meter-good);
+}
+
+.usage-history-chart-line.is-imaginary {
+  stroke-dasharray: 2 3;
+  stroke-opacity: 0.6;
+}
+
 .usage-history-chart-point {
   fill: var(--meter-accent);
+}
+
+.usage-history-chart-point.is-hovered {
+  fill: var(--ink-primary);
+}
+
+.usage-history-chart-point.is-imaginary {
+  fill: var(--surface);
+  stroke: var(--meter-accent);
+  stroke-width: 1;
+}
+
+.usage-history-chart-popup {
+  pointer-events: none;
+}
+
+.usage-history-chart-popup-box {
+  fill: var(--surface);
+  stroke: var(--hairline);
+}
+
+.usage-history-chart-popup-percent {
+  fill: var(--ink-primary);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.usage-history-chart-popup-time {
+  fill: var(--ink-secondary);
+  font-size: 9px;
+}
+
+.usage-history-chart-time-mark {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+}
+
+.usage-history-chart-time-mark.is-hovered {
+  stroke: var(--ink-primary);
+}
+
+.usage-history-chart-time-mark-label {
+  fill: var(--ink-muted);
+  font-size: 9px;
+}
+
+.usage-history-chart-time-mark-label.is-hovered {
+  fill: var(--ink-primary);
 }

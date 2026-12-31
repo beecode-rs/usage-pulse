@@ -215,9 +215,41 @@ export const constant = {
   },
   usageHistory: {
     chart: {
-      heightPx: 120,
+      gridLabelGutterPx: 34,
+      // The height of the viewBox: the padding, the plot box, the ticks of the time axis and the band of
+      // their labels, from top to bottom.
+      heightPx: 136,
+      hoveredPointRadiusPx: 3,
+      hoverHitRadiusPx: 7,
+      imaginaryPointMinGapPx: 4,
+      lineToneMaxBadAngleDegrees: 30,
+      lineToneMaxNeutralAngleDegrees: 60,
       maxUsedPercent: 100,
       paddingPx: 4,
+      pointRadiusPx: 2,
+      popup: {
+        cornerRadiusPx: 4,
+        // The width of the box before its text is on screen and measured (the first render, a render without a DOM):
+        // from then on the box hugs its text, the padding on both sides of its widest line.
+        fallbackWidthPx: 48,
+        heightPx: 30,
+        offsetPx: 6,
+        paddingPx: 6,
+        percentLineYPx: 10,
+        timeLineYPx: 20,
+        // The popup of a time mark holds one line, so it is lower than the popup of a sample.
+        timeMarkHeightPx: 20,
+        timeMarkLineYPx: 10,
+      },
+      timeMarkDayStepMs: 24 * 60 * 60 * 1000,
+      timeMarkHourStepMaxFrameMs: 2 * 24 * 60 * 60 * 1000,
+      timeMarkHourStepMs: 60 * 60 * 1000,
+      timeMarkHoverHitRadiusPx: 14,
+      // The band under the ticks that holds the labels, and the least distance two labels may stand apart:
+      // closer than that, only every n-th mark is labelled.
+      timeMarkLabelHeightPx: 12,
+      timeMarkLabelMinSpacingPx: 12,
+      timeMarkLengthPx: 4,
       widthPx: 360,
     },
   },

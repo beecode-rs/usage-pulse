@@ -1,0 +1,186 @@
+# Contract for dateUtil.formatHourMinute, dateUtil.formatDate,
+# dateUtil.formatDateHourMinute, dateUtil.formatDateRange,
+# dateUtil.formatDayOfMonth, dateUtil.formatHourOfDay,
+# dateUtil.resolveDayStartsBetween and dateUtil.resolveHourStartsBetween: the
+# 24-hour "HH:mm" clock of the usage history chart popup, the "YYYY-MM-DD"
+# calendar date, the date and time of one line, the two-line range of the usage
+# history dialog, the bare day of the month and the bare hour of the day that
+# label the time marks of the chart, and the starts of the local days and hours
+# strictly inside a frame, where those time marks sit. The functions work
+# through the local time zone and the default locale of the process, so a fixed
+# epoch would read differently on every machine: the terms drive
+# __tests__/_date-util-contract-harness.ts, which builds the timestamps from
+# local wall-clock parts (January and December 2026) and calls the real
+# function, so they pin the hour cycle h23 (midnight is 00, never 24), the two
+# digits of every date and time part, the one or two digits of a bare day or
+# hour, the date shown once when both ends fall on the same day, the two lines
+# of a range, and which day and hour starts a frame holds, read back as
+# "YYYY-MM-DD HH:mm" in local time.
+subject: dateUtilContractHarness
+module: ./__tests__/_date-util-contract-harness.js
+subjectType: function
+methods:
+  formatDateAtLocalTime:
+    terms:
+      # Month and day are two digits.
+      - params:
+          - day: 5
+            monthIndex: 0
+        result: '2026-01-05'
+      # The last day of the year.
+      - params:
+          - day: 31
+            monthIndex: 11
+        result: '2026-12-31'
+  formatDateHourMinuteAtLocalTime:
+    terms:
+      # The date and the 24-hour time on one line, without seconds.
+      - params:
+          - day: 30
+            hour: 22
+            minute: 0
+            monthIndex: 11
+        result: '2026-12-30 22:00'
+      # Midnight reads 00.
+      - params:
+          - day: 1
+            hour: 0
+            minute: 0
+            monthIndex: 0
+        result: '2026-01-01 00:00'
+  formatDateRangeAtLocalTime:
+    terms:
+      # Same day: the date once, then the two times on the second line.
+      - params:
+          - end: { day: 31, hour: 17, minute: 0 }
+            start: { day: 31, hour: 12, minute: 0 }
+        result: "2026-12-31\n12:00 - 17:00"
+      # Different days: date and time on each line.
+      - params:
+          - end: { day: 31, hour: 3, minute: 0 }
+            start: { day: 30, hour: 22, minute: 0 }
+        result: "2026-12-30 22:00\n2026-12-31 03:00"
+      # Midnight reads 00 on both ends.
+      - params:
+          - end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 31, hour: 0, minute: 0 }
+        result: "2026-12-31\n00:00 - 00:00"
+  # The day of the month as a bare number, the label of a time mark on a day.
+  formatDayOfMonthAtLocalTime:
+    terms:
+      # A two digit day keeps both digits.
+      - params:
+          - day: 29
+            monthIndex: 11
+        result: '29'
+      # A single digit day gets no leading zero: 5, not 05.
+      - params:
+          - day: 5
+            monthIndex: 0
+        result: '5'
+      # The first of the month reads 1.
+      - params:
+          - day: 1
+            monthIndex: 11
+        result: '1'
+  formatHourMinuteAtLocalTime:
+    terms:
+      # Midnight reads 00, not 24.
+      - params:
+          - hour: 0
+            minute: 5
+        result: '00:05'
+      # Hour and minute are two digits.
+      - params:
+          - hour: 9
+            minute: 7
+        result: '09:07'
+      # Noon is 12 under h23.
+      - params:
+          - hour: 12
+            minute: 0
+        result: '12:00'
+      # The last minute of the day.
+      - params:
+          - hour: 23
+            minute: 59
+        result: '23:59'
+  # The hour of the day as a bare 24-hour number, the label of a time mark on an hour.
+  formatHourOfDayAtLocalTime:
+    terms:
+      # Midnight reads 0.
+      - params:
+          - hour: 0
+        result: '0'
+      # A single digit hour gets no leading zero: 9, not 09 and not 09:00.
+      - params:
+          - hour: 9
+        result: '9'
+      # Noon is 12 under h23.
+      - params:
+          - hour: 12
+        result: '12'
+      # The last hour of the day.
+      - params:
+          - hour: 23
+        result: '23'
+  resolveDayStartsAtLocalTime:
+    # Every entry is one day start as "YYYY-MM-DD HH:mm" in local time. The
+    # day the frame starts in and a midnight exactly on either edge are left
+    # out: only the midnights strictly inside the frame are listed.
+    terms:
+      # A three day frame from midnight to midnight: the two midnights inside.
+      - params:
+          - end: { day: 31, hour: 0, minute: 0 }
+            start: { day: 28, hour: 0, minute: 0 }
+        result:
+          - '2026-12-29 00:00'
+          - '2026-12-30 00:00'
+      # A frame that starts and ends inside its days: the two full midnights between.
+      - params:
+          - end: { day: 30, hour: 9, minute: 0 }
+            start: { day: 28, hour: 10, minute: 30 }
+        result:
+          - '2026-12-29 00:00'
+          - '2026-12-30 00:00'
+      # Under a day without a midnight: nothing.
+      - params:
+          - end: { day: 28, hour: 22, minute: 0 }
+            start: { day: 28, hour: 10, minute: 0 }
+        result: []
+      # A frame of exactly one day, midnight to midnight: both edges are left out.
+      - params:
+          - end: { day: 29, hour: 0, minute: 0 }
+            start: { day: 28, hour: 0, minute: 0 }
+        result: []
+  resolveHourStartsAtLocalTime:
+    # Every entry is one hour start as "YYYY-MM-DD HH:mm" in local time. The
+    # hour the frame starts in and an hour start exactly on either edge are
+    # left out.
+    terms:
+      # A three hour frame on the hours: the two hour starts inside.
+      - params:
+          - end: { day: 30, hour: 23, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result:
+          - '2026-12-30 21:00'
+          - '2026-12-30 22:00'
+      # A frame that starts and ends inside its hours, across midnight: every hour start between.
+      - params:
+          - end: { day: 31, hour: 0, minute: 30 }
+            start: { day: 30, hour: 20, minute: 30 }
+        result:
+          - '2026-12-30 21:00'
+          - '2026-12-30 22:00'
+          - '2026-12-30 23:00'
+          - '2026-12-31 00:00'
+      # Under an hour without an hour start: nothing.
+      - params:
+          - end: { day: 30, hour: 20, minute: 50 }
+            start: { day: 30, hour: 20, minute: 10 }
+        result: []
+      # A frame of exactly one hour, on the hours: both edges are left out.
+      - params:
+          - end: { day: 30, hour: 21, minute: 0 }
+            start: { day: 30, hour: 20, minute: 0 }
+        result: []
