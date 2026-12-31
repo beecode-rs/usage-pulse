@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const electronDir = path.join(projectDir, 'node_modules', 'electron')
+const chromeSandboxPath = path.join(electronDir, 'dist', 'chrome-sandbox')
 
 const isElectronPackageInstalled = () => {
   return existsSync(path.join(electronDir, 'package.json'))
@@ -17,6 +18,22 @@ const isElectronBinaryDownloaded = () => {
   }
   const binaryRelativePath = readFileSync(pathFilePath, 'utf8').trim()
   return existsSync(path.join(electronDir, 'dist', binaryRelativePath))
+}
+
+const isChromeSandboxConfigured = () => {
+  if (!existsSync(chromeSandboxPath)) {
+    return true
+  }
+  const sandboxStats = statSync(chromeSandboxPath)
+  if (sandboxStats.uid !== 0) {
+    return false
+  }
+  return (sandboxStats.mode & 0o4000) !== 0
+}
+
+const printChromeSandboxHint = () => {
+  console.warn('electron chrome-sandbox is not setuid root, the app will abort on start with a SUID sandbox error')
+  console.warn(`fix it with: sudo chown root:root ${chromeSandboxPath} && sudo chmod 4755 ${chromeSandboxPath}`)
 }
 
 const installElectronBinary = async () => {
@@ -41,4 +58,8 @@ if (isElectronBinaryDownloaded()) {
   console.log('electron binary is ready')
 } else {
   await installElectronBinary()
+}
+
+if (!isChromeSandboxConfigured()) {
+  printChromeSandboxHint()
 }
