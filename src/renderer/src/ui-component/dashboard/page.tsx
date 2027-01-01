@@ -14,14 +14,17 @@ import { DashboardUsageBox } from '#src/renderer/src/ui-component/dashboard/usag
 import { SessionsSessionGroup } from '#src/renderer/src/ui-component/sessions/session-group'
 import { SessionsSettingsButton } from '#src/renderer/src/ui-component/sessions/settings-button'
 import { SessionsStuckSessionDialog } from '#src/renderer/src/ui-component/sessions/stuck-session-dialog'
+import { UsageDashboardHistoryDialog } from '#src/renderer/src/ui-component/usage-dashboard/history-dialog'
 import '#src/renderer/src/ui-component/dashboard/dashboard.css'
 import '#src/renderer/src/ui-component/sessions/sessions.css'
 import '#src/renderer/src/ui-component/usage-dashboard/usage-dashboard.css'
 import { constant } from '#src/renderer/src/util/constant'
 import { SessionStatusMapper } from '#src/shared/business/enum/session-status-mapper-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type SessionInfo, type SessionSnapshot } from '#src/shared/business/model/session-model'
 import type { SettingsModel } from '#src/shared/business/model/settings-model'
 import type { TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
+import type { UsageHistoryTargetModel } from '#src/shared/business/model/usage-history-model'
 import type { UsageSnapshot } from '#src/shared/business/model/usage-model'
 import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
 import { constant as sharedConstant } from '#src/shared/util/constant'
@@ -49,6 +52,7 @@ export const DashboardPage = (props: {
   const [focusErrorMessage, setFocusErrorMessage] = useState('')
   const [sessionsErrorMessage, setSessionsErrorMessage] = useState('')
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const [historyTarget, setHistoryTarget] = useState<UsageHistoryTargetModel | undefined>(undefined)
   const [isIdleGroupExpanded, setIsIdleGroupExpanded] = useState(false)
   const nowMs = useTickingNowMs({ tickIntervalMs: constant.ui.nowTickIntervalMs })
 
@@ -114,6 +118,14 @@ export const DashboardPage = (props: {
     } catch (error) {
       setSessionsErrorMessage(errorUtil.resolveMessage(error))
     }
+  }
+
+  const handleOpenHistory = (params: {
+    trackerId: string
+    trackerName: string
+    windowKind: UsageWindowKindMapper
+  }): void => {
+    setHistoryTarget(params)
   }
 
   const handleToggleSubagents = useCallback((session: SessionInfo): void => {
@@ -323,6 +335,13 @@ export const DashboardPage = (props: {
                       }
                       isTriggering={providerSnapshot.isTriggering ?? false}
                       key={providerSnapshot.trackerId}
+                      onOpenHistory={({ windowKind }) => {
+                        handleOpenHistory({
+                          trackerId: providerSnapshot.trackerId,
+                          trackerName: providerSnapshot.trackerName,
+                          windowKind,
+                        })
+                      }}
                       onRefresh={() => {
                         void refreshTracker({ trackerId: providerSnapshot.trackerId })
                       }}
@@ -394,6 +413,14 @@ export const DashboardPage = (props: {
           onSaved={() => {
             setIsSettingsOpen(false)
           }}
+        />
+      )}
+      {historyTarget !== undefined && (
+        <UsageDashboardHistoryDialog
+          onClose={() => {
+            setHistoryTarget(undefined)
+          }}
+          target={historyTarget}
         />
       )}
       {stuckSession !== undefined && (

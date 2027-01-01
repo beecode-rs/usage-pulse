@@ -21,9 +21,11 @@ import { UsagePaceUtil } from '#src/renderer/src/util/usage-pace-util'
 import { usageResetUtil } from '#src/renderer/src/util/usage-reset-util'
 import { usageWindowUtil } from '#src/renderer/src/util/usage-window-util'
 import { UsageActivityStatus } from '#src/shared/business/enum/usage-activity-status-enum'
+import type { UsageWindowKindMapper } from '#src/shared/business/enum/usage-window-kind-mapper-enum'
 import { type TrackerTriggerResult } from '#src/shared/business/model/tracker-trigger-model'
 import { type ProviderSnapshot } from '#src/shared/business/model/usage-model'
 import { TrackerTriggerService } from '#src/shared/business/service/tracker-trigger-service'
+import { usageWindowKindService } from '#src/shared/business/service/usage-window-kind-service'
 
 const resolveStatusMessage = (params: { providerSnapshot: ProviderSnapshot }): string => {
   const { providerSnapshot } = params
@@ -54,6 +56,7 @@ export const DashboardUsageBox = (props: {
   isAutoRefreshPaused: boolean
   isRefreshing: boolean
   isTriggering: boolean
+  onOpenHistory: (params: { windowKind: UsageWindowKindMapper }) => void
   onRefresh: () => void
   onTrigger: () => void
   providerSnapshot: ProviderSnapshot
@@ -65,6 +68,7 @@ export const DashboardUsageBox = (props: {
     isAutoRefreshPaused,
     isRefreshing,
     isTriggering,
+    onOpenHistory,
     onRefresh,
     onTrigger,
     providerSnapshot,
@@ -258,12 +262,14 @@ export const DashboardUsageBox = (props: {
           ariaLabel={`${providerSnapshot.trackerName} usage`}
           fillColor={paceFillColor}
           label="Usage"
+          onOpenHistory={onOpenHistory}
           percent={selectedWindow.usedPercent}
           valueText={usageWindowUtil.resolveValueText({
             totalAmount: selectedWindow.totalAmount,
             usedAmount: selectedWindow.usedAmount,
             usedPercent: selectedWindow.usedPercent,
           })}
+          windowKind={usageWindowKindService.resolveKind({ label: selectedWindow.label })}
         />
         {renderResetBar({ paceFillColor, windowMs })}
       </div>

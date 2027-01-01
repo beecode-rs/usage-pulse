@@ -36,6 +36,7 @@ const renderBox = (params: { usage: UsageWindow[] }): string => {
       isAutoRefreshPaused: false,
       isRefreshing: false,
       isTriggering: false,
+      onOpenHistory: (): void => undefined,
       onRefresh: (): void => undefined,
       onTrigger: (): void => undefined,
       providerSnapshot,
@@ -43,6 +44,14 @@ const renderBox = (params: { usage: UsageWindow[] }): string => {
     }),
   )
 }
+
+describe('DashboardUsageBox history button [static markup]', () => {
+  it('offers the history of the shown window on the usage bar', () => {
+    const markup = renderBox({ usage: [fiveHourWindow] })
+
+    expect(markup).toContain('aria-label="Show Usage history"')
+  })
+})
 
 describe('DashboardUsageBox window toggle [static markup]', () => {
   it('shows the session window and offers the quota window when the tracker reports both', () => {
