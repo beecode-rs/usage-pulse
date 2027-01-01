@@ -71,9 +71,14 @@ export class _UsageHistoryChartService {
 
   resolveLineAngleDegrees(params: { from: PlotPoint; to: PlotPoint }): number {
     const { from, to } = params
-
+    const box = this._resolvePlotBox()
+    // The plot box is wider than it is high, so both distances are taken as shares of the box: the diagonal from
+    // 0 percent at the frame start to 100 percent at the frame end is 45 degrees, whatever the size of the chart.
+    const timeShare = (to.x - from.x) / (box.rightPx - box.leftPx)
     // The y axis of the viewBox grows downwards, so a line that rises has a positive angle.
-    return (Math.atan2(from.y - to.y, to.x - from.x) * 180) / Math.PI
+    const usedShare = (from.y - to.y) / (box.bottomPx - box.topPx)
+
+    return (Math.atan2(usedShare, timeShare) * 180) / Math.PI
   }
 
   resolveLineClassName(params: { line: PlotLine }): string {
@@ -143,8 +148,8 @@ export class _UsageHistoryChartService {
     }
     if (imaginaryEndPoint.x - lastPoint.x > imaginaryPointMinGapPx) {
       imaginaryPoints.push(imaginaryEndPoint)
-      // The tone of the end line tells how the allowance is paced: nearly flat, it is used up long before
-      // the frame ends; nearly vertical, most of it is left for the rest of the frame.
+      // The tone of the end line compares the allowance left with the time left: flatter than the diagonal of the
+      // plot, less allowance than time is left; steeper, more allowance than time is left.
       lines.push({
         isImaginary: true,
         points: [lastPoint, imaginaryEndPoint],

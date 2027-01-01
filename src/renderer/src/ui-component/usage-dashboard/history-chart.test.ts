@@ -222,8 +222,8 @@ describe('UsageDashboardHistoryChart [static markup]', () => {
     const markup = renderChart({ samples: [buildSample({ fetchedAt: 0, usedPercent: 50 })] })
 
     expect(countClass(markup, 'usage-history-chart-point"')).toBe(1)
-    // A line needs two samples, so only the imaginary line to the frame end is drawn. It rises at about
-    // 10 degrees, nearly flat, so it is bad: the allowance is used up long before the frame ends.
+    // A line needs two samples, so only the imaginary line to the frame end is drawn. Half the
+    // allowance is left for the whole frame, so it is bad.
     expect(readPolylines(markup)).toEqual([
       { className: 'usage-history-chart-line is-imaginary is-bad', points: '38,60 356,4' },
     ])
@@ -239,11 +239,11 @@ describe('UsageDashboardHistoryChart [static markup]', () => {
     })
 
     // From 0 percent at the frame start up to the first sample, through the samples, then up to 100 percent at
-    // the frame end. The end line rises at about 19 degrees, nearly flat, so it is bad.
+    // the frame end. Half the allowance is left for half the frame, so the end line is on pace.
     expect(readPolylines(markup)).toEqual([
       { className: 'usage-history-chart-line is-imaginary', points: '38,116 117.5,88' },
       { className: 'usage-history-chart-line', points: '117.5,88 197,60' },
-      { className: 'usage-history-chart-line is-imaginary is-bad', points: '197,60 356,4' },
+      { className: 'usage-history-chart-line is-imaginary', points: '197,60 356,4' },
     ])
     expect(markup).toMatch(/<circle class="usage-history-chart-point is-imaginary" cx="38" cy="116" r="2"><\/circle>/)
     expect(markup).toMatch(/<circle class="usage-history-chart-point is-imaginary" cx="356" cy="4" r="2"><\/circle>/)
@@ -251,25 +251,25 @@ describe('UsageDashboardHistoryChart [static markup]', () => {
     expect(countClass(markup, 'usage-history-chart-point"')).toBe(2)
   })
 
-  it('keeps the imaginary end line in the default color when it rises at 30 to 60 degrees', () => {
+  it('keeps the imaginary end line in the default color when the allowance left matches the time left', () => {
     const markup = renderChart({
       samples: [
         buildSample({ fetchedAt: 30 * minuteMs, usedPercent: 50 }),
-        buildSample({ fetchedAt: 45 * minuteMs, usedPercent: 0 }),
+        buildSample({ fetchedAt: 45 * minuteMs, usedPercent: 75 }),
       ],
     })
 
-    // The last sample sits at 0 percent three quarters into the frame, so the end line rises at about 55 degrees.
+    // A quarter of the allowance is left for the last quarter of the frame.
     expect(readPolylines(markup)).toEqual([
       { className: 'usage-history-chart-line is-imaginary', points: '38,116 197,60' },
-      { className: 'usage-history-chart-line', points: '197,60 276.5,116' },
-      { className: 'usage-history-chart-line is-imaginary', points: '276.5,116 356,4' },
+      { className: 'usage-history-chart-line', points: '197,60 276.5,32' },
+      { className: 'usage-history-chart-line is-imaginary', points: '276.5,32 356,4' },
     ])
     expect(markup).not.toContain('is-bad')
     expect(markup).not.toContain('is-good')
   })
 
-  it('colors the imaginary end line good when it rises at more than 60 degrees', () => {
+  it('colors the imaginary end line good when more allowance than time is left', () => {
     const markup = renderChart({
       samples: [
         buildSample({ fetchedAt: 30 * minuteMs, usedPercent: 0 }),
@@ -277,8 +277,8 @@ describe('UsageDashboardHistoryChart [static markup]', () => {
       ],
     })
 
-    // The last sample sits at 0 percent two minutes before the frame end, so the end line rises at about 85
-    // degrees, nearly vertical: most of the allowance is left for the rest of the frame.
+    // The last sample sits at 0 percent two minutes before the frame end, so the whole
+    // allowance is left for a sliver of the frame.
     expect(readPolylines(markup)).toEqual([
       { className: 'usage-history-chart-line is-imaginary', points: '38,116 197,116' },
       { className: 'usage-history-chart-line', points: '197,116 345.4,116' },

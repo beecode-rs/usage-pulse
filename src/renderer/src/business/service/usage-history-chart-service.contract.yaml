@@ -27,11 +27,12 @@
 # in the same order, the start point then the end point.
 # Every line carries a tone. The real line and the imaginary start line are
 # neutral; the tone of the imaginary end line follows the angle it rises at,
-# measured on the viewBox (the y axis grows downwards, a line that rises one px
-# per px runs at 45 degrees): up to lineToneMaxBadAngleDegrees (30) it is bad,
-# nearly flat, the allowance is used up long before the frame ends; up to
-# lineToneMaxNeutralAngleDegrees (60) neutral; above it good, nearly vertical,
-# most of the allowance is left for the rest of the frame.
+# measured in shares of the plot box (the diagonal from 0 percent at the frame
+# start to 100 percent at the frame end runs at 45 degrees, whatever the width
+# and the height of the box): up to lineToneMaxBadAngleDegrees (40) it is bad,
+# less allowance than time is left; up to lineToneMaxNeutralAngleDegrees (50)
+# neutral, the allowance lasts about to the frame end; above it good, more
+# allowance than time is left.
 # resolveTimeMarks draws a short tick under the time axis (from the bottom
 # edge of the plot box timeMarkLengthPx 4 down) at the start of every unit of
 # the step strictly inside the frame: a frame of timeMarkHourStepMaxFrameMs
@@ -226,9 +227,9 @@ methods:
             pointerY: 118
             timeMarks: []
         result: !undefined
-  # The angle of the line from one point to another, in degrees, as it is
-  # drawn on the viewBox: the y axis grows downwards, so a rising line has a
-  # positive angle.
+  # The angle of the line from one point to another, in degrees, measured in
+  # shares of the plot box (318 px wide, 112 px high): its diagonal runs at 45
+  # degrees. The y axis grows downwards, so a rising line has a positive angle.
   resolveLineAngleDegrees:
     terms:
       # A flat line.
@@ -236,26 +237,26 @@ methods:
           - from: { x: 38, y: 116 }
             to: { x: 166, y: 116 }
         result: 0
-      # A line that rises one px per px.
+      # The diagonal of the plot box, from 0 percent at the frame start to 100 percent at the frame end.
       - params:
-          - from: { x: 100, y: 100 }
-            to: { x: 150, y: 50 }
+          - from: { x: 38, y: 116 }
+            to: { x: 356, y: 4 }
         result: 45
       # A line straight up.
       - params:
           - from: { x: 38, y: 116 }
             to: { x: 38, y: 4 }
         result: 90
-      # The end line of a last sample at half the frame and 50 percent (159 px across, 56 px up).
+      # The end line of a last sample at half the frame and 50 percent: on the diagonal.
       - params:
           - from: { x: 197, y: 60 }
             to: { x: 356, y: 4 }
-        result: 19.402327838218124
+        result: 45
       # A falling line has a negative angle.
       - params:
           - from: { x: 38, y: 4 }
             to: { x: 356, y: 60 }
-        result: -9.987421575013546
+        result: -26.56505117707799
   # The class of a polyline: the base class, is-imaginary for an imaginary
   # line, then is-bad or is-good for a line of that tone; a neutral line has no
   # tone class and keeps the accent color.
@@ -277,8 +278,8 @@ methods:
           - line: { isImaginary: false, points: [], tone: bad }
         result: usage-history-chart-line is-bad
   # The tone of a line by its angle in degrees: bad up to
-  # lineToneMaxBadAngleDegrees (30), neutral above that up to
-  # lineToneMaxNeutralAngleDegrees (60), good above that.
+  # lineToneMaxBadAngleDegrees (40), neutral above that up to
+  # lineToneMaxNeutralAngleDegrees (50), good above that.
   resolveLineTone:
     terms:
       # Flat.
@@ -287,23 +288,23 @@ methods:
         result: bad
       # The upper edge of bad.
       - params:
-          - angleDegrees: 30
+          - angleDegrees: 40
         result: bad
       # Just above it.
       - params:
-          - angleDegrees: 30.1
+          - angleDegrees: 40.1
         result: neutral
-      # Halfway.
+      # The pace that uses up exactly the whole allowance.
       - params:
           - angleDegrees: 45
         result: neutral
       # The upper edge of neutral.
       - params:
-          - angleDegrees: 60
+          - angleDegrees: 50
         result: neutral
       # Just above it.
       - params:
-          - angleDegrees: 60.1
+          - angleDegrees: 50.1
         result: good
       # Straight up.
       - params:
@@ -464,7 +465,7 @@ methods:
         result:
           - imaginary neutral 38,116 117.5,88
           - real neutral 117.5,88 197,60
-          - imaginary bad 197,60 356,4
+          - imaginary neutral 197,60 356,4
       # A sample at the frame start: no imaginary start line.
       - params:
           - samples:
@@ -482,7 +483,7 @@ methods:
             windowStartAt: 0
         result:
           - real neutral 38,60 197,60
-          - imaginary bad 197,60 356,4
+          - imaginary neutral 197,60 356,4
       # A sample at the frame end: no imaginary end line.
       - params:
           - samples:
@@ -513,7 +514,7 @@ methods:
             windowStartAt: 0
         result:
           - imaginary neutral 38,116 197,60
-          - imaginary bad 197,60 356,4
+          - imaginary neutral 197,60 356,4
       # Samples within imaginaryPointMinGapPx (4) of an edge stand for that edge: the real line alone.
       - params:
           - samples:
@@ -550,7 +551,7 @@ methods:
         result:
           - imaginary neutral 38,116 197,60
           - real neutral 197,60 276.5,32
-          - imaginary bad 276.5,32 356,4
+          - imaginary neutral 276.5,32 356,4
       # Samples outside the frame clamp to its edges: nothing is imagined.
       - params:
           - samples:
@@ -590,8 +591,7 @@ methods:
             windowStartAt: 0
         result:
           - real neutral 38,60 38,4 38,116
-      # The imaginary end line rises above lineToneMaxBadAngleDegrees (30) when the last sample sits low and late,
-      # here at 0 percent three quarters into the frame (79.5 px across, 112 px up): it is neutral.
+      # Nothing used three quarters into the frame: far more allowance than time is left, so the end line is good.
       - params:
           - samples:
               - fetchedAt: 1800000
@@ -609,10 +609,8 @@ methods:
         result:
           - imaginary neutral 38,116 197,60
           - real neutral 197,60 276.5,116
-          - imaginary neutral 276.5,116 356,4
-      # The imaginary end line rises above lineToneMaxNeutralAngleDegrees (60) when the last sample sits right
-      # before the frame end, here at 0 percent 10.6 px from the right edge: it is good, most of the allowance is
-      # left for the rest of the frame.
+          - imaginary good 276.5,116 356,4
+      # Nothing used right before the frame end: good as well.
       - params:
           - samples:
               - fetchedAt: 1800000
@@ -631,6 +629,70 @@ methods:
           - imaginary neutral 38,116 197,116
           - real neutral 197,116 345.4,116
           - imaginary good 345.4,116 356,4
+      # Nothing used at the frame start: the end line is the diagonal of the plot, exactly on pace.
+      - params:
+          - samples:
+              - fetchedAt: 0
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 356,4
+      # Nothing used at half the frame: the whole allowance is left for half the time, so the end line is good.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 0
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,116
+          - imaginary good 197,116 356,4
+      # 75 percent used at half the frame: a quarter of the allowance is left for half the time, so it is bad.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 75
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,32
+          - imaginary bad 197,32 356,4
+      # 80 percent used a tenth into the frame: bad.
+      - params:
+          - samples:
+              - fetchedAt: 360000
+                usedPercent: 80
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 69.8,26.39999999999999
+          - imaginary bad 69.8,26.39999999999999 356,4
+      # Slightly ahead of the pace, 55 percent used at half the frame (42 degrees): within the wiggle room.
+      - params:
+          - samples:
+              - fetchedAt: 1800000
+                usedPercent: 55
+                windowEndAt: 3600000
+                windowKind: MCP_QUOTA
+                windowStartAt: 0
+            windowEndAt: 3600000
+            windowStartAt: 0
+        result:
+          - imaginary neutral 38,116 197,54.39999999999999
+          - imaginary neutral 197,54.39999999999999 356,4
       # No sample, no line.
       - params:
           - samples: []

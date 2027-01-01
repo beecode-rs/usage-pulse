@@ -222,8 +222,10 @@ export const constant = {
       hoveredPointRadiusPx: 3,
       hoverHitRadiusPx: 7,
       imaginaryPointMinGapPx: 4,
-      lineToneMaxBadAngleDegrees: 30,
-      lineToneMaxNeutralAngleDegrees: 60,
+      // 45 degrees is the pace that uses up exactly the whole allowance by the frame end, whatever the shape of
+      // the chart: the two bounds leave 5 degrees of wiggle room on each side of it.
+      lineToneMaxBadAngleDegrees: 40,
+      lineToneMaxNeutralAngleDegrees: 50,
       maxUsedPercent: 100,
       paddingPx: 4,
       pointRadiusPx: 2,
