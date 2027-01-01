@@ -83,18 +83,6 @@ export const UsageDashboardProviderUsageCard = memo(
       refreshIntervalMs,
     })
 
-    const resolveHistoryWindowKind = (params: {
-      usageWindow: NonNullable<ProviderSnapshot['usage']>[number]
-    }): UsageWindowKindMapper | undefined => {
-      const { usageWindow } = params
-
-      if (isRemote) {
-        return undefined
-      }
-
-      return usageWindowKindService.resolveKind({ label: usageWindow.label })
-    }
-
     const resolveCardClassName = (): string => {
       const classNames = ['provider-card']
 
@@ -406,7 +394,7 @@ export const UsageDashboardProviderUsageCard = memo(
                 totalAmount={primaryWindow.totalAmount}
                 usedAmount={primaryWindow.usedAmount}
                 usedPercent={primaryWindow.usedPercent}
-                windowKind={resolveHistoryWindowKind({ usageWindow: primaryWindow })}
+                windowKind={usageWindowKindService.resolveKind({ label: primaryWindow.label })}
                 windowMs={primaryWindow.windowMs ?? usageResetUtil.fiveHourWindowMs}
               />
               <div className="provider-card-windows">
@@ -423,7 +411,7 @@ export const UsageDashboardProviderUsageCard = memo(
                         totalAmount={usageWindow.totalAmount}
                         usedAmount={usageWindow.usedAmount}
                         usedPercent={usageWindow.usedPercent}
-                        windowKind={resolveHistoryWindowKind({ usageWindow })}
+                        windowKind={usageWindowKindService.resolveKind({ label: usageWindow.label })}
                         windowMs={usageWindow.windowMs}
                       />
                     )
@@ -437,7 +425,7 @@ export const UsageDashboardProviderUsageCard = memo(
                         onOpenHistory({ trackerId: providerSnapshot.trackerId, windowKind })
                       }}
                       percent={usageWindow.usedPercent}
-                      windowKind={resolveHistoryWindowKind({ usageWindow })}
+                      windowKind={usageWindowKindService.resolveKind({ label: usageWindow.label })}
                     />
                   )
                 })}

@@ -87,23 +87,23 @@ export const UsageDashboardHistoryDialog = (props: {
     )
   }
 
+  if (errorMessage !== '' && !isLoading) {
+    return (
+      <div className="settings-overlay">
+        <section className="settings-panel usage-history-panel">
+          {renderHeader()}
+          <p className="settings-error">{errorMessage}</p>
+        </section>
+      </div>
+    )
+  }
+
   if (isLoading || detail === undefined) {
     return (
       <div className="settings-overlay">
         <section className="settings-panel usage-history-panel">
           {renderHeader()}
           <p className="provider-card-message">Loading history…</p>
-        </section>
-      </div>
-    )
-  }
-
-  if (errorMessage !== '') {
-    return (
-      <div className="settings-overlay">
-        <section className="settings-panel usage-history-panel">
-          {renderHeader()}
-          <p className="settings-error">{errorMessage}</p>
         </section>
       </div>
     )
