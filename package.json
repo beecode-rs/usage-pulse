@@ -1,6 +1,6 @@
 {
 	"name": "usage-pulse",
-	"version": "0.23.3",
+	"version": "0.23.4",
 	"description": "Desktop tracker for Claude and z.ai coding-plan usage limits",
 	"repository": {
 		"type": "git",
