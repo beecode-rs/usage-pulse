@@ -49,21 +49,47 @@ const stubMissingOptionalPeerDependencyPlugin = (): Plugin => {
   }
 }
 
+// sql.js undefines `module` inside its Emscripten glue on purpose, so that emcc's CommonJS
+// re-export (`typeof module !== 'undefined' && (module.exports = Module)`) is skipped when
+// loaded through require(). Rollup's CommonJS wrapper treats `module` as its own parameter,
+// folds that guard to `true` and the re-export then throws at runtime. Drop the re-export.
+const sqlJsBundleCompatPlugin = (): Plugin => {
+  const reExportGuard = 'typeof module!=="undefined"&&(module.exports='
+
+  return {
+    enforce: 'pre',
+    name: 'usage-pulse:sql-js-bundle-compat',
+    transform(code, id) {
+      if (!id.replaceAll('\\', '/').endsWith('sql.js/dist/sql-wasm.js')) {
+        return null
+      }
+
+      if (!code.includes(reExportGuard)) {
+        throw new Error(`sql.js glue changed: expected "${reExportGuard}" in ${id}`)
+      }
+
+      return { code: code.replace(reExportGuard, 'false&&('), map: null }
+    },
+  }
+}
+
 const processEnvDefine = (envName: string): Record<string, string> => {
   return { [`process.env.${envName}`]: '"true"' }
 }
 
 export default defineConfig({
   main: {
-    build: {
-      externalizeDeps: false,
-      rollupOptions: { external: ['sql.js'] },
-    },
+    build: { externalizeDeps: false },
     define: {
       ...processEnvDefine('WS_NO_BUFFER_UTIL'),
       ...processEnvDefine('WS_NO_UTF_8_VALIDATE'),
     },
-    plugins: [scopedSrcAliasPlugin(), sqlWasmAssetPlugin(), stubMissingOptionalPeerDependencyPlugin()],
+    plugins: [
+      scopedSrcAliasPlugin(),
+      sqlWasmAssetPlugin(),
+      stubMissingOptionalPeerDependencyPlugin(),
+      sqlJsBundleCompatPlugin(),
+    ],
   },
   preload: {
     build: { externalizeDeps: false },
